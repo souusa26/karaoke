@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutorial instalação fora da rede</title>
+<style>
+  :root {
+    --bg: #0A0612; --surface: #140C24; --elev: #1E1335;
+    --mag: #FF2D95; --cyan: #00E5FF; --violet: #7B2FFF; --amber: #FFB800; --red: #FF5A6E;
+    --t1: #FFFFFF; --t2: #C9BBDD; --t3: #8A7AA6;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--t1);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 24px 80px; }
+  .brand { color: var(--mag); font-weight: 900; letter-spacing: 3px; font-size: 14px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 8px 0 8px; font-weight: 900; }
+  h2 { font-size: 26px; margin: 48px 0 12px; font-weight: 900; display: flex; align-items: center; gap: 12px; }
+  h2 .n { display: inline-flex; width: 40px; height: 40px; border-radius: 50%; align-items: center; justify-content: center;
+    background: var(--mag); color: var(--bg); font-size: 20px; flex: none; }
+  h3 { font-size: 19px; margin: 26px 0 6px; color: var(--cyan); }
+  p { color: var(--t2); margin: 8px 0; }
+  .lead { font-size: 19px; color: var(--t2); }
+  b, strong { color: var(--t1); }
+  .card { background: var(--surface); border: 1px solid var(--elev); border-radius: 18px; padding: 18px 22px; margin: 16px 0; }
+  .tip { border-left: 4px solid var(--cyan); }
+  .warn { border-left: 4px solid var(--amber); }
+  .bad { border-left: 4px solid var(--red); }
+  .tip .t, .warn .t, .bad .t { font-weight: 800; margin-bottom: 4px; }
+  .tip .t { color: var(--cyan); } .warn .t { color: var(--amber); } .bad .t { color: var(--red); }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 12px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 14px 18px 14px 64px; margin: 10px 0;
+    background: var(--surface); border: 1px solid var(--elev); border-radius: 16px; color: var(--t2); }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 16px; top: 14px; width: 32px; height: 32px;
+    border-radius: 50%; border: 2px solid var(--cyan); color: var(--cyan); font-weight: 900;
+    display: flex; align-items: center; justify-content: center; }
+  ol.steps > li > b:first-child { display: block; color: var(--t1); font-size: 18px; margin-bottom: 2px; }
+  pre { background: #05030A; border: 1px solid var(--elev); border-radius: 12px; padding: 14px 16px; overflow-x: auto;
+    margin: 10px 0; position: relative; }
+  code { font: 15px/1.5 Consolas, "Cascadia Mono", monospace; color: var(--cyan); }
+  p code, li code, td code { background: #05030A; padding: 1px 6px; border-radius: 6px; font-size: 14px; }
+  button.copy { position: absolute; top: 8px; right: 8px; background: var(--elev); color: var(--t2); border: 1px solid var(--violet);
+    border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+  button.copy:hover { color: var(--t1); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--elev); vertical-align: top; color: var(--t2); }
+  th { color: var(--t1); font-size: 15px; }
+  .diagram { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 10px; margin: 20px 0; }
+  .box { background: var(--surface); border: 2px solid var(--violet); border-radius: 16px; padding: 14px; text-align: center; }
+  .box .k { font-size: 30px; } .box b { display: block; } .box small { color: var(--t3); font-size: 13px; display: block; margin-top: 4px; }
+  .box.home { border-color: var(--mag); } .box.nb { border-color: var(--cyan); }
+  .arrow { color: var(--t3); text-align: center; font-size: 13px; }
+  .arrow span { display: block; font-size: 26px; color: var(--violet); }
+  .check li { margin: 6px 0; color: var(--t2); }
+  .check { list-style: none; padding-left: 0; }
+  .check li::before { content: "☐  "; color: var(--cyan); font-weight: 900; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
+  .toc a { color: var(--t1); text-decoration: none; border: 1px solid var(--violet); border-radius: 999px; padding: 6px 14px; font-size: 15px; }
+  .toc a:hover { background: var(--elev); }
+  footer { color: var(--t3); font-size: 14px; margin-top: 56px; border-top: 1px solid var(--elev); padding-top: 16px; }
+  @media (max-width: 720px) { .diagram { grid-template-columns: 1fr; } .arrow span { transform: rotate(90deg); } h1 { font-size: 30px; } }
+  @media print { body { background: #fff; color: #000; } .card, ol.steps > li, .box { background: #fff; } button.copy { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">KARAOKÊ</div>
+  <h1>Tutorial instalação fora da rede</h1>
+  <p class="lead">Como levar o karaokê para outro lugar: o <b>desktop de casa</b> continua sendo o servidor, com a
+    biblioteca inteira, e o <b>notebook</b> roda o app e conversa com o desktop pelo <b>Tailscale</b>, como se os dois
+    estivessem na mesma rede.</p>
+
+  <nav class="toc">
+    <a href="#como">Como funciona</a>
+    <a href="#arquivos">Arquivos de clicar</a>
+    <a href="#desktop">1. Desktop</a>
+    <a href="#notebook">2. Notebook</a>
+    <a href="#festa">3. Na festa</a>
+    <a href="#problemas">Problemas comuns</a>
+    <a href="#limites">O que ainda não foi testado</a>
+  </nav>
+
+  <h2 id="como">Como funciona</h2>
+  <div class="diagram">
+    <div class="box home"><div class="k">🖥️</div><b>Desktop (casa)</b><small>biblioteca, fila, ranking, preparo das músicas, capas</small></div>
+    <div class="arrow"><span>⇄</span>Tailscale<br>porta 8765</div>
+    <div class="box nb"><div class="k">💻</div><b>Notebook (festa)</b><small>app do karaokê, microfone, fone, TV</small></div>
+    <div class="arrow"><span>⇄</span>Wi-Fi do local<br>porta 8080</div>
+    <div class="box"><div class="k">📱</div><b>Celulares</b><small>leem o QR, pedem música, tiram foto</small></div>
+  </div>
+  <div class="card tip">
+    <div class="t">O que isso significa na prática</div>
+    <p>A música é baixada do desktop <b>uma vez só</b> e fica guardada no notebook. Durante a música, o canto, a
+      pontuação e a letra rodam no próprio notebook. Por isso uma internet lenta no local só atrasa a
+      <b>primeira</b> abertura de cada música, nunca a música tocando. O app também já baixa a próxima da fila antes da vez.</p>
+  </div>
+
+  <h2 id="arquivos">Os arquivos de clicar</h2>
+  <p>Ficam em <code>E:\karaoke</code>. Os dois do notebook também vão dentro do zip.</p>
+  <table>
+    <tr><th>Arquivo</th><th>Onde</th><th>O que faz</th></tr>
+    <tr><td><b>ligar servidor</b></td><td>desktop</td><td>Liga o servidor sem janela, para o notebook usar de fora. Mostra o endereço do desktop no Tailscale. Se já estiver ligado, só avisa.</td></tr>
+    <tr><td><b>karaoke</b></td><td>desktop</td><td>Abre o karaokê no próprio desktop, com a biblioteca daqui, como um programa normal.</td></tr>
+    <tr><td><b>preparar ambiente</b></td><td>notebook</td><td>Instala tudo o que o notebook precisa (Python, Tailscale, o app e as dependências), grava o endereço do desktop e cria o atalho <b>Karaoke</b> na área de trabalho. Uma vez só; pode repetir sem problema.</td></tr>
+    <tr><td><b>karaoke_ext</b></td><td>notebook</td><td>Abre o karaokê usando a biblioteca do desktop. Antes, confere se o desktop responde e avisa se não.</td></tr>
+  </table>
+
+  <h2 id="desktop"><span class="n">1</span>No desktop, antes de sair de casa</h2>
+
+  <ol class="steps">
+    <li><b>Ligue o servidor</b>
+      Clique duas vezes em <b>ligar servidor</b>, na pasta <code>E:\karaoke</code>. Uma janela mostra "Servidor no ar"
+      e o endereço para o notebook, e fecha sozinha. O servidor continua ligado, escondido.
+    </li>
+    <li><b>Libere o servidor no firewall e no início do Windows (recomendado)</b>
+      Abra o PowerShell <b>como administrador</b> (botão direito no menu Iniciar, "Terminal (Administrador)") e rode:
+      <pre><code>powershell -ExecutionPolicy Bypass -File E:\karaoke\karaoke-server\instalar-inicio-automatico.ps1</code></pre>
+      Isso faz duas coisas:
+      <table>
+        <tr><th>O quê</th><th>Por quê</th></tr>
+        <tr><td>Tarefa agendada <code>Karaoke Servidor</code></td><td>O servidor liga sozinho 30 segundos depois de você entrar no Windows. Se o desktop reiniciar, ele volta sozinho.</td></tr>
+        <tr><td>Regra de firewall <code>Karaoke Servidor (Tailscale)</code></td><td>Libera a porta 8765 <b>só</b> para aparelhos do seu Tailscale. A rede de casa e a internet continuam sem acesso.</td></tr>
+      </table>
+      Para desfazer depois: o mesmo comando com <code>-Remover</code> no final.
+    </li>
+    <li><b>Não deixe o desktop dormir</b>
+      Configurações do Windows &gt; Sistema &gt; Energia &gt; "Quando conectado, colocar o dispositivo em suspensão após": <b>Nunca</b>.
+      Se o desktop suspender, o notebook perde a biblioteca. Desligar só o monitor não tem problema.
+    </li>
+    <li><b>Confira o Tailscale</b>
+      O Tailscale precisa estar ligado e conectado no desktop. O endereço do desktop no Tailscale é
+      <code>100.108.152.23</code> (confirme no ícone do Tailscale, perto do relógio, ou com o comando
+      <code>tailscale ip -4</code>).
+    </li>
+    <li><b>Pegue o pacote do notebook</b>
+      O arquivo é <code>E:\karaoke\dist\karaoke-notebook.zip</code> (cerca de 0,2 MB). Se ele estiver desatualizado, gere de novo:
+      <pre><code>E:\karaoke\.venv-client\Scripts\python.exe E:\karaoke\karaoke-setup\gerar-pacote-notebook.py</code></pre>
+      Leve para o notebook por pendrive, e-mail para você mesmo ou pelo Taildrop do Tailscale ("Send with Tailscale" no botão direito do arquivo).
+    </li>
+  </ol>
+
+  <div class="card">
+    <div class="t" style="font-weight:800">Checklist do desktop</div>
+    <ul class="check">
+      <li>Servidor ligado ("ligar servidor")</li>
+      <li>Script de início automático rodado como administrador</li>
+      <li>Suspensão desligada</li>
+      <li>Tailscale conectado</li>
+      <li>Zip copiado para o notebook</li>
+    </ul>
+  </div>
+
+  <h2 id="notebook"><span class="n">2</span>No notebook (uma vez só)</h2>
+
+  <ol class="steps">
+    <li><b>Descompacte o zip</b>
+      Por exemplo em <code>C:\karaoke</code>. Evite a pasta Downloads, porque o atalho aponta para onde o app ficar.
+    </li>
+    <li><b>Clique duas vezes em "preparar ambiente"</b>
+      Ele faz 5 etapas e pergunta antes de instalar qualquer programa:
+      <table>
+        <tr><th>Etapa</th><th>O que acontece</th></tr>
+        <tr><td>1. Python</td><td>Usa o Python 3.13 se já existir. Se não, oferece instalar pelo winget (o instalador de programas do Windows). Responda <b>S</b>.</td></tr>
+        <tr><td>2. Tailscale</td><td>Mesma coisa. Depois de instalado, entre na <b>mesma conta do desktop</b> pelo ícone perto do relógio e aperte Enter na janela.</td></tr>
+        <tr><td>3. Dependências</td><td>A mais demorada: alguns minutos na primeira vez.</td></tr>
+        <tr><td>4. Servidor</td><td>Pergunta o endereço do desktop. Só aperte Enter para usar <code>100.108.152.23</code>. Se aparecer <b>"Servidor respondeu: N músicas"</b>, está tudo certo.</td></tr>
+        <tr><td>5. Atalho</td><td>Cria o atalho <b>Karaoke</b> na área de trabalho, que abre o <b>karaoke_ext</b>.</td></tr>
+      </table>
+      Se o Windows mostrar "O Windows protegeu o computador" ao abrir o arquivo, clique em "Mais informações" &gt; "Executar assim mesmo".
+    </li>
+    <li><b>Abra pelo "karaoke_ext" (ou pelo atalho Karaoke) e teste o microfone</b>
+      O microfone e o fone são do notebook, então a primeira coisa é a tela <b>Teste de mic</b>: escolha o microfone e o fone
+      e cante um pouco para ver o medidor. Para cantar em dupla, escolha o segundo microfone em
+      Configurações &gt; Microfone &gt; Microfone 2.
+    </li>
+    <li><b>Confira que está usando o desktop</b>
+      Em Configurações &gt; Rede, o quadro <b>Servidor</b> deve mostrar "servidor, conectado". Na Biblioteca devem aparecer
+      as músicas do desktop, com as capas.
+    </li>
+  </ol>
+
+  <div class="card tip">
+    <div class="t">Faça um teste ainda em casa</div>
+    <p>Com o notebook conectado em outra rede (o roteador do celular, por exemplo), abra o app, toque uma música inteira
+      e peça uma pelo celular. Assim qualquer problema aparece antes da festa.</p>
+  </div>
+
+  <h2 id="festa"><span class="n">3</span>Na festa</h2>
+  <ol class="steps">
+    <li><b>Conecte o notebook no Wi-Fi do local</b> e confira se o Tailscale está ligado.</li>
+    <li><b>Abra o app pelo "karaoke_ext" ou pelo atalho Karaoke.</b> Se o desktop não responder, ele avisa e
+      deixa escolher entre abrir assim mesmo ou sair. A primeira vez que cada música toca, ela é baixada do desktop
+      (alguns segundos, conforme a internet). Depois fica no notebook.</li>
+    <li><b>Convidados:</b> conectam no mesmo Wi-Fi do local e leem o QR Code da tela Fila e QR, ou o que aparece no fim de
+      cada música. Pelo celular eles entram com o nome, podem tirar uma foto (opcional, aparece no ranking), procuram a
+      música e entram na fila, sozinhos ou em dupla. Na aba Ranking eles acompanham a pontuação da festa.</li>
+    <li><b>Na primeira vez, o Windows do notebook pode perguntar se o Python pode receber conexões.</b> Permita, senão os
+      celulares não abrem a página.</li>
+  </ol>
+
+  <div class="card warn">
+    <div class="t">Wi-Fi marcado como "Rede pública"</div>
+    <p>Quando o notebook entra num Wi-Fi novo, o Windows costuma marcar como rede pública, e aí bloqueia os celulares.
+      Se a página não abrir no celular: Configurações &gt; Rede e Internet &gt; Wi-Fi &gt; (nome da rede) &gt; tipo de perfil
+      <b>Rede privada</b>. Faça isso só em rede de confiança.</p>
+  </div>
+
+  <h2 id="problemas">Problemas comuns</h2>
+  <table>
+    <tr><th>O que aparece</th><th>O que fazer</th></tr>
+    <tr><td>Instalador: "Python não encontrado no PATH"</td><td>Reinstale o Python marcando "Add python.exe to PATH" e abra um PowerShell novo.</td></tr>
+    <tr><td>Instalador: "o servidor não respondeu agora"</td><td>Confira o Tailscale ligado nas duas máquinas, o desktop ligado e acordado e o servidor ligado (passo 1 do desktop). O app instala mesmo assim e conecta quando o servidor voltar.</td></tr>
+    <tr><td>App: "servidor, sem conexão"</td><td>Mesmas conferências acima. Se o desktop estiver acessível pelo Tailscale mas o app não conecta, o firewall do desktop pode estar bloqueando: rode o script de início automático como administrador.</td></tr>
+    <tr><td>Celular não abre a página dos convidados</td><td>Celular e notebook no mesmo Wi-Fi; rede como privada (quadro acima); permitir o Python no firewall do notebook. Alguns Wi-Fi de evento isolam os aparelhos entre si; aí não tem jeito pelo Wi-Fi, use o roteador do seu celular.</td></tr>
+    <tr><td>Música demora para começar</td><td>É o primeiro download dela (o instrumental e a voz separados: medimos 32 MB numa música de 3 minutos). Ponha na fila com antecedência: o app baixa a próxima sozinho.</td></tr>
+    <tr><td>Quero voltar a usar o app só no desktop</td><td>No app do desktop, Configurações &gt; Rede &gt; Servidor: deixe o endereço vazio e abra o app de novo.</td></tr>
+  </table>
+
+  <h2 id="limites">O que ainda não foi testado</h2>
+  <div class="card bad">
+    <div class="t">Testado até agora só dentro do próprio desktop</div>
+    <p>O servidor, o pacote do notebook e a página dos convidados foram testados no desktop, simulando o notebook. Ainda
+      <b>não</b> foram testados com um notebook de verdade fora de casa:</p>
+    <ul>
+      <li>o firewall do desktop visto de outro aparelho;</li>
+      <li>a velocidade de download pela internet;</li>
+      <li>a dupla com dois microfones físicos;</li>
+      <li>a busca pelo Jamendo (precisa do código de acesso gratuito do Jamendo).</li>
+    </ul>
+    <p>Por isso vale o teste em casa com outra rede antes do evento.</p>
+  </div>
+
+  <footer>Karaokê · servidor no desktop pelo Tailscale (porta 8765) · página dos convidados no notebook (porta 8080) · atualizado em 10/12/2026</footer>
+</main>
+<script>
+  for (const pre of document.querySelectorAll("pre")) {
+    const b = document.createElement("button"); b.className = "copy"; b.textContent = "copiar";
+    b.onclick = () => navigator.clipboard.writeText(pre.innerText.replace(/copiar$|copiado$/, "").trim())
+      .then(() => { b.textContent = "copiado"; setTimeout(() => b.textContent = "copiar", 1500); });
+    pre.appendChild(b);
+  }
+</script>
+</body>
+</html>

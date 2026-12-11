@@ -1,0 +1,36 @@
+# Ambientes Python (recriados pelos instaladores)
+.venv-*/
+karaoke-setup_BKP/
+__pycache__/
+*.pyc
+
+# Musicas e pacotes preparados: direito autoral e tamanho
+musicas/
+pacotes/
+preparado/
+lixeira/
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
+
+# Dados locais: bancos, fotos dos convidados, cache, logs
+data/
+logs/
+*.db
+*.sqlite*
+*.log
+
+# Configuracoes e segredos locais
+settings.json
+pin-padrao.json
+.env
+
+# Gerados
+dist/
+*.zip
+
+# Copias de seguranca
+*.bak

@@ -1,0 +1,105 @@
+# Karaokê
+
+Aplicativo de karaokê para Windows, de uso doméstico, feito para festa com
+vários cantores. Projeto pessoal, não comercial.
+
+O que ele faz:
+
+- **Prepara qualquer música sozinho.** A partir de um arquivo de áudio, separa
+  voz e instrumental, extrai a melodia de referência, busca e sincroniza a letra
+  palavra por palavra, calcula a dificuldade e gera a capa.
+- **Avalia o canto de verdade.** Compara altura, ritmo, estabilidade e dinâmica
+  de quem canta com a voz original da gravação, ao vivo, enquanto a música toca.
+- **Ranking entre pessoas** e **dupla** com dois microfones.
+- **Fila pelo celular.** Os convidados leem um QR, escolhem a música, entram na
+  fila, tiram uma foto opcional e veem o ranking.
+
+## Como funciona
+
+```
+ Desktop (GPU)                          Notebook (onde a festa acontece)
+ ┌──────────────────────────┐ Tailscale ┌──────────────────────────────┐
+ │ karaoke-server/api.py    │◄─────────►│ karaoke-client (PySide6/QML) │
+ │ preparo: Demucs, CREPE,  │  pacotes  │ toca, capta o microfone,     │
+ │ letra (LRCLIB, MMS,      │  prontos  │ pontua em tempo real         │
+ │ Whisper), capas          │           │ página dos convidados (QR)   │
+ └──────────────────────────┘           └──────────────┬───────────────┘
+                                                       │ Wi-Fi local
+                                                  celulares dos convidados
+```
+
+Regra que manda na arquitetura: **microfone e playback ficam na mesma
+máquina**; o áudio do microfone nunca cruza a rede. O servidor só prepara e
+entrega as músicas. Tudo também roda numa máquina só (modo local), que é o uso
+mais comum no desktop.
+
+## Pastas
+
+| Pasta | O que é |
+|---|---|
+| `karaoke-client/` | O app: telas em QML, motor de áudio, biblioteca, página dos convidados |
+| `karaoke-server/` | Banco, fila de tarefas, fontes de música e a API usada pelo notebook |
+| `karaoke-slice/` | Preparo de uma música (`prepare.py`, `lyrics.py`) e o canto pelo terminal (`sing.py`) |
+| `shared/` | Pontuação (`scoring.py`) e detector de altura (`yin.py`), usados por todos |
+| `karaoke-setup/` | Instaladores do desktop e do notebook e o gerador do zip do notebook |
+| `karaoke-docs/` | Documentação completa (ver abaixo) |
+| `*.bat` | Atalhos de clicar: `karaoke`, `ligar servidor`, `preparar ambiente`, `karaoke_ext` |
+
+Ficam **fora do repositório** (ver `.gitignore`): ambientes Python
+(`.venv-*`), músicas e pacotes preparados (`musicas/`, `pacotes/`,
+`preparado/`, direito autoral), bancos e fotos dos convidados (`data/`),
+configurações locais (`settings.json`), o resumo do PIN (`pin-padrao.json`),
+logs e zips gerados.
+
+## Instalar e usar
+
+Requisitos do desktop: Windows 10 ou 11, Python 3.13, placa NVIDIA (testado na
+RTX 3060 com 12 GB) para preparar músicas. O notebook não precisa de GPU.
+
+1. **Desktop:** `karaoke-setup\install-server.bat` e
+   `karaoke-setup\install-client.bat` criam `.venv-server` e `.venv-client`.
+   Detalhes em `karaoke-setup/README-INSTALAR.md`.
+2. **Abrir o app no desktop:** `karaoke.bat`.
+3. **Músicas:** arraste um arquivo de áudio para a janela ou coloque em
+   `musicas/`; o app prepara sozinho (alguns minutos por música na GPU). Também
+   há busca no Internet Archive e no Jamendo, fontes com licença aberta.
+4. **Fora de casa (notebook):** `Tutorial instalação fora da rede.html`. Em
+   resumo: `ligar servidor.bat` no desktop, o zip de
+   `karaoke-setup/gerar-pacote-notebook.py` no notebook, `preparar ambiente.bat`
+   e `karaoke_ext.bat`.
+
+O PIN que protege "Remover música" não está no repositório. Numa instalação
+nova, crie um em Configurações > Músicas.
+
+## Testes
+
+```powershell
+cd karaoke-client; ..\.venv-client\Scripts\python.exe test_client.py
+cd karaoke-slice;  ..\.venv-server\Scripts\python.exe test_slice.py
+cd karaoke-server; ..\.venv-server\Scripts\python.exe test_server.py
+```
+
+Hoje: 73 verificações no cliente, 57 no servidor e 15 performances sintéticas
+na fatia, todas passando.
+
+## Documentação
+
+Comece por `karaoke-docs/INDEX.md`.
+
+| Documento | Para quê |
+|---|---|
+| `karaoke-docs/MANUAL.md` | Como instalar e usar, passo a passo |
+| `karaoke-docs/PROJETO.md` | O que é, por que cada decisão, estado atual e pendências |
+| `karaoke-docs/TECNICO.md` | Cada módulo, fórmula, campo do banco e constante |
+| `karaoke-docs/FRONTEND.md` | Stack, design e arquitetura de tempo real do app |
+| `karaoke-docs/AGENTE.md` | Regras para quem (pessoa ou IA) continuar o código |
+| `*/README.md` | Decisões e uso de cada pacote |
+
+## Limitações conhecidas
+
+- A pontuação **ainda não foi calibrada com voz humana real**; os pesos são
+  plausíveis, não medidos.
+- Letra: nenhuma fonte é completa. O app transcreve o que falta e avisa os
+  trechos de voz que continuam sem letra; dá para colar a letra certa em
+  Biblioteca > Letra.
+- Transposição de tom e mudança de andamento não existem.

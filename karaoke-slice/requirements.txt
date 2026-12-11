@@ -1,0 +1,11 @@
+numpy>=1.26
+scipy>=1.11
+sounddevice>=0.4.6
+soundfile>=0.12
+
+# Apenas no servidor, para prepare.py:
+# torch, torchaudio (CUDA 12.1 para a RTX 3060)
+# demucs>=4.0
+# torchcrepe>=0.0.22
+# faster-whisper>=1.2   (letra completa: transcreve trechos sem letra; modelo
+#                        mobiuslabsgmbh/faster-whisper-large-v3-turbo, 1,6 GB)
