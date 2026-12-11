@@ -510,6 +510,43 @@ novas, procura letra para as músicas que estão sem e vincula direto à música
   opcionalmente, nos que têm poucas linhas confirmadas); mostrar o progresso.
   Pode ser feito já em modo local, sem esperar a API.
 
+### 8.2 Roadmap (11/12/2026)
+
+Ordem combinada com o usuário: primeiro a homologação, depois as festas
+simultâneas, que serão construídas e testadas nela.
+
+**E. Ambiente de homologação.** Hoje o desktop roda da mesma pasta em que o
+código é editado: toda mudança vale na hora para o servidor real e o banco
+real.
+- *Proposta:* segunda pasta ligada ao mesmo repositório (`git worktree`, por
+  exemplo `E:\karaoke-homolog`) no branch em teste; produção roda do `main`.
+  Servidor de homologação em outra porta (por exemplo 8766), com banco e
+  `data/` próprios; músicas compartilhadas (só leitura) para não duplicar.
+  Atalho "ligar homologação" e, no notebook, escolher a qual servidor
+  conectar.
+- *Fluxo:* mudança vai para a homologação, o usuário testa, junta no `main`,
+  produção atualiza.
+- *Tamanho:* pequeno; scripts e configuração, quase sem mudar o código.
+
+**F. Várias festas ao mesmo tempo (exemplo: 4 notebooks).** Cada notebook com
+a sua festa, fila, QR e página do celular, todos no mesmo servidor.
+- *Já existe:* tabelas `sessions` e `session_queue`; a fila já é separada por
+  festa no banco.
+- *Falta:* o servidor trabalha com uma festa ativa (`Library._session`) e
+  todo RPC usa essa. Cada chamada precisa dizer de qual festa é (fila, próximo
+  da vez, ranking da festa, página do celular, estado do vigia).
+- *Preparo disputado:* uma GPU (RTX 3060), cerca de um minuto por música.
+  Precisa de prioridade: a próxima música da fila de cada festa antes dos
+  downloads do celular.
+- *Rede:* cada música vai ao notebook em cerca de 29 MB (FLAC). Com 4 festas,
+  a velocidade de envio da internet do desktop vira o limite. Não medida.
+- *Ponto único de falha:* se o desktop cair, todas as festas ficam sem música
+  nova (o app segue de pé com o que já está no cache).
+- *Decisões do usuário:* ranking por festa, geral ou os dois; se as festas
+  são todas do usuário ou de outras pessoas (neste caso: separar dados, PIN e
+  ranking por festa).
+- *Tamanho:* médio para grande. Depende do item E.
+
 ---
 
 ## 9. Pendências que exigem decisão ou ação do usuário
