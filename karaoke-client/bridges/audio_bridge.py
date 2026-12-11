@@ -383,6 +383,12 @@ class AudioBridge(QObject):
     def outputIndex(self) -> int:
         return self._out_i
 
+    @Property(str, notify=configChanged)
+    def outputName(self) -> str:
+        """Nome do fone escolhido, para a previa tocar no mesmo lugar."""
+        o = self._out_dev()
+        return o.name if o else ""
+
     @Property(int, notify=configChanged)
     def samplerate(self) -> int:
         return self._samplerate

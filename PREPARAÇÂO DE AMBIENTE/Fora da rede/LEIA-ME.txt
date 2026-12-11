@@ -1,0 +1,36 @@
+﻿KARAOKE NO NOTEBOOK (FORA DE CASA)
+Pacote gerado em 11/12/2026 com o codigo atual do desktop.
+
+O QUE LEVAR PARA O NOTEBOOK
+  karaoke-notebook.zip            o app (mesmas telas do desktop)
+  Tutorial instalação fora da rede.html   o passo a passo com detalhes
+
+ANTES (uma vez)
+  1. Instale o Tailscale no notebook e entre com a MESMA conta do desktop.
+     (o "preparar ambiente" oferece instalar Python e Tailscale se faltarem)
+  2. No desktop, o servidor precisa estar ligado (pasta "Servidor").
+
+INSTALAR NO NOTEBOOK (uma vez)
+  1. Descompacte o karaoke-notebook.zip numa pasta, por exemplo C:\karaoke
+  2. Dentro dela, clique em "preparar ambiente.bat"
+     Instala o que o app precisa (alguns minutos na primeira vez) e pede o
+     endereco do servidor. O padrao e o do desktop: 100.108.152.23:8765
+
+USAR
+  Clique em "karaoke_ext.bat". Ele confere se o servidor responde e abre o app.
+
+DIFERENCAS EM RELACAO AO DESKTOP (de proposito)
+  - Configuracoes sao de cada computador: escolha de novo microfone e saida de
+    som, volume da voz, eco, afinador, dificuldade, mistura e papel de parede.
+  - O PIN e o padrao do pacote. Se trocar o PIN no desktop, troque tambem aqui.
+  - A pagina do celular (QR code) e servida pelo notebook: os convidados
+    precisam estar na rede do notebook. As fotos deles ficam no notebook.
+  - A busca de musicas pelo celular usa a API do YouTube que roda no desktop
+    (localhost:8090) e NAO funciona no notebook.
+  - A primeira musica vem pela internet (~29 MB). As proximas da fila chegam
+    enquanto a atual toca.
+
+ATUALIZAR DEPOIS
+  Quando o app mudar no desktop, gere um zip novo (no desktop):
+    E:\karaoke\.venv-client\Scripts\python.exe E:\karaoke\karaoke-setup\gerar-pacote-notebook.py
+  e repita a instalacao por cima (as configuracoes do notebook ficam).

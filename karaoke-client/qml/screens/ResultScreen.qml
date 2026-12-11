@@ -292,7 +292,8 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             opacity: root.stepRank
             visible: root.duo === null
-            text: "maior combo ×" + (root.r.best_combo || 0) + "   ·   " + (root.r.notes_hit || 0)
+            text: "nível " + ({"facil": "Fácil", "medio": "Médio", "dificil": "Difícil", "muito_dificil": "Muito difícil"}[root.r.difficulty || "muito_dificil"]) + "   ·   "
+                  + "maior combo ×" + (root.r.best_combo || 0) + "   ·   " + (root.r.notes_hit || 0)
                   + " de " + (root.r.notes_total || 0) + " notas acertadas"
             color: Theme.textMuted
             font.family: Typography.text
@@ -440,9 +441,14 @@ Item {
                         font.pixelSize: Typography.label
                         Layout.preferredWidth: 120
                     }
+                    // seta e palavra, nao so cor (secao 9)
+                    Icon {
+                        name: wrow.c > 0 ? "arrow-up" : "arrow-down"
+                        color: Theme.pitchColor(wrow.c)
+                        size: 14
+                    }
                     Text {
-                        // seta e palavra, nao so cor (secao 9)
-                        text: (wrow.c > 0 ? "▲ acima" : "▼ abaixo") + " " + Math.abs(Math.round(wrow.c)) + " cents"
+                        text: (wrow.c > 0 ? "acima" : "abaixo") + " " + Math.abs(Math.round(wrow.c)) + " cents"
                               + (Math.abs(wrow.c) >= 100 ? "  (≈ " + (Math.abs(wrow.c) / 100).toFixed(1) + " semitom)" : "")
                         color: Theme.pitchColor(wrow.c)
                         font.family: Typography.text

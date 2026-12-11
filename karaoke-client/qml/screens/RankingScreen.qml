@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
+import QtQuick.Controls.Basic
 import "../theme"
 import "../components"
 
@@ -69,6 +70,15 @@ Item {
             Item { Layout.fillWidth: true }
             Chip { text: "Esta festa"; on: root.sessionOnly; onClicked: root.sessionOnly = true }
             Chip { text: "Sempre"; on: !root.sessionOnly; onClicked: root.sessionOnly = false }
+            Text {
+                Layout.leftMargin: Theme.s3
+                text: "Zerar ranking"
+                color: zr.containsMouse ? Theme.neonRed : Theme.textMuted
+                font.family: Typography.text
+                font.pixelSize: Typography.caption
+                font.underline: zr.containsMouse
+                MouseArea { id: zr; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: resetDialog.ask() }
+            }
         }
 
         // musicas, na aba por musica
@@ -168,7 +178,7 @@ Item {
                         Layout.maximumWidth: 300
                         elide: Text.ElideRight
                         visible: root.tab === 0 && pod.row !== undefined
-                        text: pod.row ? pod.row.song : ""
+                        text: pod.row ? pod.row.song + (pod.row.level ? "  ·  " + pod.row.level : "") : ""
                         color: Theme.textMuted
                         font.family: Typography.text
                         font.pixelSize: Typography.label
@@ -200,9 +210,83 @@ Item {
                     Avatar { width: 48; ringWidth: 2; name: li.modelData.name; photo: li.modelData.photo; tint: li.modelData.color }
                     Text { text: li.modelData.name; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: Typography.label; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                     Text { visible: root.tab === 0; text: li.modelData.song; color: Theme.textMuted; font.family: Typography.text; font.pixelSize: Typography.label; Layout.preferredWidth: 340; elide: Text.ElideRight }
+                    Text { text: li.modelData.level || ""; color: Theme.textMuted; font.family: Typography.text; font.pixelSize: Typography.label; Layout.preferredWidth: 130; elide: Text.ElideRight }
                     Text { text: li.modelData.runs + (li.modelData.runs === 1 ? " vez" : " vezes"); color: Theme.textMuted; font.family: Typography.text; font.pixelSize: Typography.label; Layout.preferredWidth: 120 }
                     Text { text: Math.round(li.modelData.best); color: Theme.textPrimary; font.family: Typography.display; font.pixelSize: Typography.label; font.weight: Font.Black; font.features: Typography.tabular; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
                 }
+            }
+        }
+    }
+
+    // ================= zerar ranking (PIN, o mesmo de remover musica)
+    Popup {
+        id: resetDialog
+        property string error: ""
+        function ask() { error = ""; resetPin.text = ""; open(); resetPin.forceActiveFocus() }
+        function confirm() {
+            var msg = app.resetRanking(resetPin.text)
+            if (msg === "") close()
+            else { error = msg; resetPin.text = ""; resetPin.forceActiveFocus() }
+        }
+        anchors.centerIn: parent
+        width: 560
+        modal: true
+        focus: true
+        padding: Theme.s6
+        background: Rectangle { radius: Theme.radiusLg; color: Theme.bgSurface; border.color: Theme.neonRed; border.width: 1 }
+        Overlay.modal: Rectangle { color: Theme.withAlpha(Theme.bgDeep, 0.75) }
+        contentItem: ColumnLayout {
+            spacing: Theme.s4
+            Text {
+                Layout.fillWidth: true
+                text: "Zerar o ranking?"
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 22
+                font.weight: Font.Bold
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Todas as notas saem do ranking (Esta festa e Sempre) e do \"seu melhor\" de cada música. Nada é apagado: elas ficam guardadas no histórico com a data em que o ranking foi zerado."
+                color: Theme.textSecondary
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            TextField {
+                id: resetPin
+                Layout.fillWidth: true
+                implicitHeight: 48
+                placeholderText: "PIN"
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: RegularExpressionValidator { regularExpression: /[0-9]{0,8}/ }
+                color: Theme.textPrimary
+                placeholderTextColor: Theme.textMuted
+                font.family: Typography.mono
+                font.pixelSize: 22
+                horizontalAlignment: Text.AlignHCenter
+                onAccepted: resetDialog.confirm()
+                background: Rectangle {
+                    radius: Theme.radiusMd
+                    color: Theme.bgElevated
+                    border.width: resetPin.activeFocus ? 2 : 1
+                    border.color: resetPin.activeFocus ? Theme.neonRed : Theme.withAlpha(Theme.textMuted, 0.6)
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: resetDialog.error !== ""
+                text: resetDialog.error
+                color: Theme.neonRed
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Theme.s3
+                NeonButton { text: "Cancelar"; accent: Theme.textMuted; onClicked: resetDialog.close() }
+                NeonButton { text: "Zerar ranking"; accent: Theme.neonRed; enabled: resetPin.text.length >= 4; onClicked: resetDialog.confirm() }
             }
         }
     }

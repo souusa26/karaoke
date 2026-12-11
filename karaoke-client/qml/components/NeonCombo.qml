@@ -24,12 +24,12 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    indicator: Text {
+    indicator: Icon {
         x: root.width - width - Theme.s3
         anchors.verticalCenter: parent.verticalCenter
-        text: "▾"
+        name: "chevron-down"
         color: Theme.textSecondary
-        font.pixelSize: 16
+        size: 16
     }
     delegate: ItemDelegate {
         id: d

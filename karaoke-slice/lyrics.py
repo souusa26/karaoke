@@ -46,6 +46,14 @@ import numpy as np
 LRCLIB = "https://lrclib.net/api"
 GENERIC = {"ao", "vivo", "live", "dvd", "remix", "version", "versao", "feat", "ft",
            "acustico", "acoustic", "oficial", "official", "clipe", "video", "audio"}
+# Palavras que nao identificam uma musica: nao contam para dizer que o titulo bate
+STOPWORDS = {"de", "da", "do", "das", "dos", "a", "o", "as", "os", "e", "em", "no", "na", "um", "uma",
+             "the", "of", "and", "a", "an", "to", "in", "on", "my", "me", "i", "you", "la", "el", "y"}
+# 11/12/2026: um tom de teste chamado "Tom de Teste" recebeu a letra e o nome de
+# "Tom de Pele" (outra musica). Agora a entrada so e aceita se o titulo bater e
+# a duracao for parecida; senao a letra e transcrita da propria voz.
+MIN_TITLE_HIT = 0.75
+DUR_TOL_S, DUR_TOL_FRAC = 30.0, 0.25
 USER_AGENT = "karaoke-local/0.1 (uso domestico)"
 LYRICS_VERSION = 2          # 2: trechos cantados sem letra no LRCLIB sao transcritos (Whisper)
 
@@ -166,20 +174,29 @@ def search_lrclib(artist: str | None, title: str | None, query: str | None,
         return None
     want = _norm_words(" ".join(x for x in (artist, title, query) if x))
 
-    def rank(r: dict) -> tuple:
-        name = f"{r.get('artistName', '')} {r.get('trackName', '')} {r.get('albumName', '')}"
+    def title_hit(r: dict) -> float:
         # O que decide e o TITULO estar no nome do arquivo. Sem isso, outra
         # faixa do mesmo DVD ganhava por ter o nome do album em comum.
-        core = _norm_words(r.get("trackName", "")) - _norm_words(r.get("artistName", "")) - GENERIC
-        title_hit = len(core & want) / len(core) if core else 0.0
+        core = _norm_words(r.get("trackName", "")) - _norm_words(r.get("artistName", "")) - GENERIC - STOPWORDS
+        return len(core & want) / len(core) if core else 0.0
+
+    def plausible(r: dict) -> bool:
+        if title_hit(r) < MIN_TITLE_HIT:
+            return False
+        d = float(r.get("duration") or 0)
+        return not d or abs(d - duration) <= max(DUR_TOL_S, DUR_TOL_FRAC * duration)
+
+    def rank(r: dict) -> tuple:
+        name = f"{r.get('artistName', '')} {r.get('trackName', '')} {r.get('albumName', '')}"
         overlap = len(want & _norm_words(name))
         is_live = bool(re.search(r"ao vivo|live", name, re.I))
         live_ok = 1 if is_live == live_hint else 0
         synced = 1 if r.get("syncedLyrics") else 0
         dur = abs(float(r.get("duration") or 0) - duration)
-        return (title_hit, live_ok, synced, -dur, overlap)
+        return (title_hit(r), live_ok, synced, -dur, overlap)
 
-    return max(pool.values(), key=rank)
+    ok = [r for r in pool.values() if plausible(r)]
+    return max(ok, key=rank) if ok else None
 
 
 # --------------------------------------------------------------------------
@@ -687,7 +704,8 @@ def prepare_lyrics(pkg: Path, artist: str | None = None, title: str | None = Non
             source = {"kind": "lrclib", "id": hit["id"], "artist": hit["artistName"],
                       "title": hit["trackName"], "album": hit.get("albumName"),
                       "duration": hit.get("duration"), "synced": bool(hit.get("syncedLyrics"))}
-            meta["artist"], meta["title"] = hit["artistName"], hit["trackName"]
+            if not meta.get("name_locked"):          # nome escolhido no app (Renomear) fica
+                meta["artist"], meta["title"] = hit["artistName"], hit["trackName"]
         else:
             # Sem letra no LRCLIB: a musica inteira vira lacuna e e transcrita
             lrc = []

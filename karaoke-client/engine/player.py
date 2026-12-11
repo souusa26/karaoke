@@ -20,11 +20,20 @@ import time
 import numpy as np
 import sounddevice as sd
 
+from .voicefx import VoiceFX, VoiceParams
+
 
 class Player:
     def __init__(self, mix: np.ndarray, samplerate: int, in_device: int | None,
-                 out_device: int | None, hop: int, in_device2: int | None = None) -> None:
+                 out_device: int | None, hop: int, in_device2: int | None = None,
+                 voice: VoiceParams | None = None) -> None:
         self.mix = mix
+        # Retorno do microfone no fone (engine/voicefx.py). So o fone ouve o
+        # efeito; a fila da nota recebe o microfone cru.
+        self.voice = voice or VoiceParams(monitor=False)
+        self.fx = VoiceFX(self.voice, samplerate, hop)
+        self.fx2 = VoiceFX(self.voice, samplerate, hop)
+        self._mic2: list[np.ndarray] = []     # blocos do mic 2 para o retorno
         self.samplerate = samplerate
         self.hop = hop
         self.queue: queue.Queue[np.ndarray] = queue.Queue()
@@ -64,6 +73,7 @@ class Player:
             self.overflows += 1
         if self._paused:
             outdata.fill(0)
+            self._mic2.clear()
             return
         pos = self._pos
         end = pos + frames
@@ -75,11 +85,26 @@ class Player:
             self.finished.set()
         self._pos = end
         self._stamp = time.perf_counter()
-        self.queue.put_nowait(indata[:, 0].copy())
+        mic = indata[:, 0].copy()
+        self.queue.put_nowait(mic)
+        if self.voice.monitor and self.voice.volume > 0:
+            try:
+                back = self.fx.process(mic)
+                if self._mic2:
+                    m2 = self._mic2.pop(0)
+                    if len(m2) == frames:
+                        back = back + self.fx2.process(m2)
+                outdata += back[:, None]
+                np.clip(outdata, -1.0, 1.0, out=outdata)
+            except Exception:       # efeito nunca derruba a musica
+                pass
 
     def _callback2(self, indata, frames, time_info, status) -> None:
         if not self._paused:
-            self.queue2.put_nowait(indata[:, 0].copy())
+            m = indata[:, 0].copy()
+            self.queue2.put_nowait(m)
+            if len(self._mic2) < 4:          # retorno: no maximo 40 ms na fila
+                self._mic2.append(m)
 
     # ---- controle ---------------------------------------------------------
 

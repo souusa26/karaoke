@@ -37,7 +37,7 @@ from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent / "shared"))  # scoring.py e yin.py
 
 import yin
-from scoring import PitchTrack, ScoringConfig, hz_to_midi, segment_notes
+from scoring import PitchTrack, ScoringConfig, drop_weak_voice, hz_to_midi, segment_notes
 
 HOP_S = 0.01
 CREPE_SR = 16000
@@ -156,7 +156,7 @@ def main() -> None:
     shutil.copy(vocals, out / "vocals.wav")
     shutil.copy(inst, out / "instrumental.wav")
 
-    track = extract_reference(out / "vocals.wav", args.device, args.crepe)
+    track = drop_weak_voice(extract_reference(out / "vocals.wav", args.device, args.crepe))
     cfg = ScoringConfig()
     notes = segment_notes(track, cfg)
 

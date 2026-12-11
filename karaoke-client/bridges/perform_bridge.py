@@ -22,6 +22,8 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from engine import package as pkgmod
 from engine.player import DemoPlayer, Player
+from engine.voicefx import VoiceParams
+from scoring import DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABEL
 from engine.session import PerformSession, drop_crosstalk
 
 DEFAULT_PACKAGE = Path(__file__).resolve().parents[2] / "preparado"
@@ -89,6 +91,12 @@ class PerformBridge(QObject):
         mix = audio._store.last("mix", {}) or {}
         self._instr = float(mix.get("instrumental", 0.8))
         self._guide = float(mix.get("guide", 0.0))
+        self._store = audio._store
+        # retorno do microfone e efeitos: valem na hora, inclusive no meio da musica
+        self.voice = VoiceParams.from_dict(self._store.last("voice", {}))
+        self._mon_ms = 0.0
+        lvl = self._store.last("difficulty", DEFAULT_DIFFICULTY)
+        self.difficulty = lvl if lvl in DIFFICULTIES else DEFAULT_DIFFICULTY
         self._singer = "Você"
         self._lyric_starts: list[float] = []
         self._lyric_index = -1
@@ -168,14 +176,21 @@ class PerformBridge(QObject):
                 player = DemoPlayer(mix, pkg.guide, sr, hop, speed=speed, duet=duet)
             else:
                 player = Player(mix.astype(np.float32), sr, cfg["in_index"], cfg["out_index"], hop,
-                                in_device2=cfg.get("in2_index") if duet else None)
+                                in_device2=cfg.get("in2_index") if duet else None,
+                                voice=self.voice)
             comp = player.latency_in_s + player.latency_out_s + cfg["offset_ms"] / 1000.0
-            session = PerformSession(pkg, player, comp, cfg["rms_gate"], save=not cfg["demo"])
+            session = PerformSession(pkg, player, comp, cfg["rms_gate"], save=not cfg["demo"],
+                                     difficulty=self.difficulty)
             session2 = None
             if duet:
                 comp2 = player.latency_in2_s + player.latency_out_s + cfg["offset_ms"] / 1000.0
                 session2 = PerformSession(pkg, player, comp2, cfg.get("rms_gate2"),
-                                          save=not cfg["demo"], source=player.queue2, tag="-2")
+                                          save=not cfg["demo"], source=player.queue2, tag="-2",
+                                          difficulty=self.difficulty)
+            if not cfg["demo"]:
+                # entrada + saida informadas pelo driver + o bloco de 10 ms
+                self._mon_ms = (player.latency_in_s + player.latency_out_s) * 1000 + 10
+                self.voiceChanged.emit()
             player.start()
             session.start()
             if session2:
@@ -250,7 +265,9 @@ class PerformBridge(QObject):
             self._player.close()
         self._player = None
         if err:
-            self._set_state("error", f"Não foi possível calcular a nota: {err}")
+            msg = ("A música terminou antes de dar para calcular a nota (nenhum som do microfone)"
+                   if "nenhum quadro" in str(err) else f"Não foi possível calcular a nota: {err}")
+            self._set_state("error", msg)
             return
         self._result = result
         self.resultChanged.emit()
@@ -280,6 +297,88 @@ class PerformBridge(QObject):
         tocar, para o callback de audio so copiar."""
         self._instr = max(0.0, min(1.0, instrumental))
         self._guide = max(0.0, min(1.0, guide))
+
+    # ---- voz no fone e dificuldade ------------------------------------------
+
+    voiceChanged = Signal()
+
+    def _save_voice(self) -> None:
+        v = self.voice
+        self._store.set_last(voice={"monitor": v.monitor, "volume": v.volume,
+                                    "echo": v.echo, "tune": v.tune, "boost": v.boost})
+        self.voiceChanged.emit()
+
+    @Property(bool, notify=voiceChanged)
+    def monitorOn(self) -> bool:
+        return self.voice.monitor
+
+    @Property(float, notify=voiceChanged)
+    def monitorVolume(self) -> float:
+        return self.voice.volume
+
+    @Property(float, notify=voiceChanged)
+    def echoAmount(self) -> float:
+        return self.voice.echo
+
+    @Property(float, notify=voiceChanged)
+    def tuneAmount(self) -> float:
+        return self.voice.tune
+
+    @Property(bool, notify=voiceChanged)
+    def boostOn(self) -> bool:
+        return self.voice.boost
+
+    @Slot(bool)
+    def setBoostOn(self, on: bool) -> None:
+        self.voice.boost = bool(on)
+        self._save_voice()
+
+    @Property(float, notify=voiceChanged)
+    def monitorLatencyMs(self) -> float:
+        """Atraso do retorno medido no ultimo dispositivo aberto (0 = ainda nao)."""
+        return self._mon_ms
+
+    @Slot(bool)
+    def setMonitorOn(self, on: bool) -> None:
+        self.voice.monitor = bool(on)
+        self._save_voice()
+
+    @Slot(float)
+    def setMonitorVolume(self, v: float) -> None:
+        self.voice.volume = round(max(0.0, min(2.0, v)), 2)   # ate 200%
+        self._save_voice()
+
+    @Slot(float)
+    def setEchoAmount(self, v: float) -> None:
+        self.voice.echo = round(max(0.0, min(1.0, v)), 2)
+        self._save_voice()
+
+    @Slot(float)
+    def setTuneAmount(self, v: float) -> None:
+        self.voice.tune = round(max(0.0, min(1.0, v)), 2)
+        self._save_voice()
+
+    difficultyChanged = Signal()
+
+    @Property(str, notify=difficultyChanged)
+    def difficultyLevel(self) -> str:
+        return self.difficulty
+
+    @Property(str, notify=difficultyChanged)
+    def difficultyName(self) -> str:
+        return DIFFICULTY_LABEL[self.difficulty]
+
+    @Property("QVariantList", constant=True)
+    def difficultyOptions(self) -> list:
+        return [{"key": k, "label": DIFFICULTY_LABEL[k]} for k in ("facil", "medio", "dificil", "muito_dificil")]
+
+    @Slot(str)
+    def setDifficulty(self, level: str) -> None:
+        """Vale a partir da proxima musica (a nota em curso nao muda de regra)."""
+        if level in DIFFICULTIES and level != self.difficulty:
+            self.difficulty = level
+            self._store.set_last(difficulty=level)
+            self.difficultyChanged.emit()
 
     singerChanged = Signal()
 
@@ -351,7 +450,7 @@ class PerformBridge(QObject):
     def notes(self) -> list:
         if not self._pkg:
             return []
-        return [{"s": n.start, "d": n.duration, "m": n.midi} for n in self._pkg.notes]
+        return [{"s": float(n.start), "d": float(n.duration), "m": float(n.midi)} for n in self._pkg.notes]
 
     @Property(float, notify=songChanged)
     def midiLow(self) -> float:

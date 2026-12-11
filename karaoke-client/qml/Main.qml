@@ -19,15 +19,15 @@ Window {
     // Destinos. A ordem segue a ordem de implementacao, com a tela de teste
     // de microfone primeiro (FRONTEND.md, secao 6).
     readonly property var destinations: [
-        { key: "mic",      label: "Teste de mic",  icon: "🎤", tv: false },
-        { key: "perform",  label: "Execução",      icon: "▶",  tv: true  },
-        { key: "result",   label: "Fim de música", icon: "★",  tv: true  },
-        { key: "library",  label: "Biblioteca",    icon: "♫",  tv: false },
-        { key: "queue",    label: "Fila e QR",     icon: "☰",  tv: true  },
-        { key: "settings", label: "Configurações", icon: "⚙",  tv: false },
-        { key: "ranking",  label: "Ranking",       icon: "🏆", tv: false }
+        { key: "mic",      label: "Teste de mic",  icon: "mic", tv: false },
+        { key: "perform",  label: "Execução",      icon: "play", tv: true  },
+        { key: "result",   label: "Fim de música", icon: "star", tv: true  },
+        { key: "library",  label: "Biblioteca",    icon: "music", tv: false },
+        { key: "queue",    label: "Fila e QR",     icon: "list", tv: true  },
+        { key: "settings", label: "Configurações", icon: "settings", tv: false },
+        { key: "ranking",  label: "Ranking",       icon: "trophy", tv: false }
     ]
-    property int current: 0
+    property int current: 3        // abre na Biblioteca (pedido do usuario, 11/12/2026)
     // Durante a musica a tela e da TV: sem trilho de navegacao.
     readonly property bool immersive: current === 1 && (perform.state === "playing" || perform.state === "paused")
     onCurrentChanged: if (current === 1) performScreen.forceActiveFocus()
@@ -106,10 +106,10 @@ Window {
                         RowLayout {
                             anchors { fill: parent; leftMargin: Theme.s4; rightMargin: Theme.s3 }
                             spacing: Theme.s3
-                            Text {
-                                text: navItem.modelData.icon
+                            Icon {
+                                name: navItem.modelData.icon
                                 color: navItem.selected ? Theme.neonMagenta : Theme.textSecondary
-                                font.pixelSize: 16
+                                size: 18
                                 Layout.preferredWidth: 22
                             }
                             Text {

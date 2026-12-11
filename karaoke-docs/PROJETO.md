@@ -180,6 +180,31 @@ pontuação na raiz.
 O provider de YouTube permanece como ponto de extensão em `providers/_contrib/`,
 caso o usuário decida seguir por lá.
 
+**Atualização em 11/12/2026, decisão do usuário:** depois de ouvir as duas
+camadas acima, o usuário pediu o YouTube como fonte. Implementado em
+`providers/youtube.py` (embutido, não em `_contrib/`), falando com uma API
+local em Go (api-golang-music-download-youtube) que guarda a chave do Google e
+baixa com yt-dlp + ffmpeg. Regras:
+- só busca se o endereço da API estiver em Configurações > Músicas;
+- a API não informa licença, então todo resultado sai baixável
+  (`may_fetch=True`) e com licença "YouTube (licenca nao verificada, uso
+  pessoal)", nunca com uma licença inventada;
+- o áudio chega em MP3. O aviso de qualidade da seção acima continua valendo:
+  quando a mesma música existir no Jamendo ou em arquivo local, prefira essas.
+
+**Atualização 2, em 11/12/2026, decisão do usuário:** a busca na internet passa
+a usar **só o YouTube**. Jamendo e Internet Archive saíram de
+`registry.BUILTIN` (os arquivos continuam em `providers/` para religar) e o
+campo do Jamendo ficou oculto em Configurações. Sem endereço salvo, o app
+assume a API em `http://localhost:8090`. A biblioteca local (`local_files`,
+`musicas/`) não muda.
+
+**Atualização 3, em 11/12/2026, decisão do usuário:** a busca dos convidados
+pelo QR code (`engine/open_library.py`) também passou a usar só o YouTube.
+Continua sem aprovação do anfitrião, com os limites de 2 downloads simultâneos,
+3 por pessoa e 12 minutos, e pode ser desligada em Configurações > Músicas. O
+usuário foi avisado de que cada busca gasta ~115 unidades da cota diária.
+
 ### 5.5 Disponibilidade progressiva
 
 **Decidido:** flags separadas (`playable`, `has_lyrics`, `has_reference`,
@@ -281,6 +306,10 @@ desafina. Três saídas, em ordem de qualidade:
 A opção 3 tem limite: acima de uns 15 ms a própria voz soa estranha, acima de
 25 ms atrapalha. Implementar, mas avisar na tela e recomendar as opções 1 ou 2.
 
+*Feito em 11/12/2026* (pedido do usuário): retorno por software com eco de
+estúdio e afinador automático, ligado por padrão, em Configurações > Áudio.
+Efeitos só no fone; a nota usa o microfone cru.
+
 Fone de ouvido também elimina o eco acústico, o que tira do escopo o módulo de
 cancelamento de eco que chegou a ser considerado.
 
@@ -366,7 +395,7 @@ Atualizado em 11/12/2026. O detalhe de cada pacote está no README dele.
 | `shared` | `scoring.py` (avaliação, pura) e `yin.py` (detector de altura em tempo real, pior erro 0,4 cents, 0,29 ms por quadro) | via `test_slice.py` |
 | `karaoke-slice` | `prepare.py` (Demucs, CREPE, banner, dificuldade), `lyrics.py` (LRCLIB, alinhamento MMS por palavra, transcrição dos trechos sem letra com faster-whisper, versão 2), `sing.py` | 15 performances sintéticas |
 | `karaoke-server` | `db.py`, `jobs.py`, providers (pasta local, Internet Archive, Jamendo), ingestão, `api.py` (aiohttp: catálogo, arquivos, preparo, upload, busca, refazer letra) | 57 verificações |
-| `karaoke-client` | App PySide6/QML: teste de mic, execução com pontuação ao vivo, fim de música, biblioteca (capas, prévia, blocos ou lista, aviso e editor de letra), fila e página dos convidados por QR (foto e ranking no celular), ranking, configurações, dupla com dois microfones, remoção com PIN, preparo local, busca na internet, modo servidor pelo Tailscale | 73 verificações |
+| `karaoke-client` | App PySide6/QML: teste de mic, execução com pontuação ao vivo, fim de música, biblioteca (capas, prévia, blocos ou lista, aviso e editor de letra), fila e página dos convidados por QR (foto e ranking no celular), ranking, configurações, dupla com dois microfones, remoção com PIN, preparo local, busca na internet, modo servidor pelo Tailscale, voz no fone com eco e afinador, quatro níveis de dificuldade | 113 verificações |
 | `karaoke-setup` | Instaladores do desktop e do notebook, gerador do `dist\karaoke-notebook.zip` | manual |
 
 Medido com voz isolada das próprias músicas, não com gente cantando: a
@@ -378,7 +407,9 @@ pontuação ainda não foi calibrada com voz humana real (seção 9).
   instrumental no servidor).
 - **Modo "fila ativa"** do pedido 8.1 A (hoje há "Próximo da fila" no fim da
   música, sem seguir sozinho nem pular a pessoa).
-- **Calibração da pontuação com voz real.**
+- **Calibração da pontuação com voz real** (vale também para os níveis
+  Difícil, Médio e Fácil, criados em 11/12/2026 com valores escolhidos, não
+  medidos).
 - **Repertório popular por fonte legal:** Internet Archive e Jamendo quase não
   têm sucessos; músicas compradas entram por arrastar o arquivo para o app.
   Baixadores de YouTube foram recusados (termos do YouTube, direito autoral e

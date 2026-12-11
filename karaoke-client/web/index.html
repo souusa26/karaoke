@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0A0612">
 <title>Karaokê · entrar na fila</title>
 <!-- Pagina dos convidados (FRONTEND.md 7.8). Sem framework, sem fonte externa,
-     sem imagem: abre rapido em celular ruim e rede ruim. Tres telas: entrar,
+     sem emoji (icones sao SVG embutido), sem imagem: abre rapido em celular ruim e rede ruim. Tres telas: entrar,
      buscar, minha fila. Token da festa na URL (?s=CODIGO). -->
 <style>
   :root {
@@ -17,7 +17,10 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--t1);
     font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body { min-height: 100vh; padding: 16px 16px calc(88px + env(safe-area-inset-bottom)); }
+  body { min-height: 100vh; padding: 12px 16px calc(96px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  header .who { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--t2); font-size: 15px; }
+  header .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h1 { font-size: 28px; margin: 8px 0 4px; font-weight: 900; }
   .brand { color: var(--mag); font-weight: 900; letter-spacing: 2px; font-size: 15px; }
   .muted { color: var(--t3); } .sec { color: var(--t2); }
@@ -31,15 +34,27 @@
   .row { display: flex; gap: 12px; align-items: center; }
   .grow { flex: 1; min-width: 0; }
   .card { background: var(--surface); border: 1px solid var(--elev); border-radius: 18px; padding: 14px 16px; margin: 10px 0; }
+  .card.row > button { flex: none; }                 /* o botao nunca encolhe por cima do texto */
+  .card .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .searchbar { display: flex; gap: 8px; margin-top: 8px; }
+  .searchbar input { flex: 1; min-width: 0; }
+  .searchbar button { flex: none; padding: 0 16px; }
+  .intro { margin: 4px 0 12px; font-size: 15px; }
   .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .badge { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
   .ready { color: var(--cyan); } .working { color: var(--amber); } .error { color: var(--red); } .idle { color: var(--t3); }
   .chip { display: inline-block; margin: 6px 8px 0 0; }
-  .msg { padding: 12px 16px; border-radius: 14px; margin: 12px 0; }
+  #msg { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 20; }
+  .msg { padding: 12px 16px; border-radius: 14px; margin: 0; box-shadow: 0 6px 24px #000a; }
   .msg.err { background: #3a0d18; color: #ffb3c0; } .msg.ok { background: #0b2e33; color: var(--cyan); }
-  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface);
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; background: var(--surface);
     border-top: 1px solid var(--elev); padding-bottom: env(safe-area-inset-bottom); }
-  nav button { flex: 1; border: 0; border-radius: 0; min-height: 64px; padding: 0 4px; font-size: 15px; color: var(--t2); }
+  nav button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; min-height: 64px; padding: 6px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font-size: 12px; font-weight: 700; color: var(--t2); white-space: nowrap; }
+  nav button i { display: block; width: 22px; height: 22px; pointer-events: none; }
+  nav button svg { display: block; }
+  nav button b { font-weight: 700; pointer-events: none; }
   nav button.on { color: var(--mag); }
   .hidden { display: none !important; }
   .photo { display: flex; gap: 14px; align-items: center; margin: 14px 0; }
@@ -62,7 +77,10 @@
 </style>
 </head>
 <body>
-<div class="brand">KARAOKÊ</div>
+<header>
+  <div class="brand">KARAOKÊ</div>
+  <div class="who hidden" id="hdr"><span id="hdr-name"></span><button type="button" class="link" id="hdr-change">trocar</button></div>
+</header>
 
 <!-- 1. entrar -->
 <section id="v-join">
@@ -81,12 +99,25 @@
   </form>
 </section>
 
-<!-- 2. buscar -->
+<!-- 2. biblioteca: musicas prontas para pedir -->
 <section id="v-search" class="hidden">
-  <h1>Escolha a música</h1>
-  <input id="q" type="search" placeholder="título ou artista" autocomplete="off">
+  <h1>Músicas</h1>
+  <input id="q" type="search" placeholder="procurar na biblioteca" autocomplete="off">
   <input id="partner" maxlength="40" placeholder="cantar em dupla? nome da outra pessoa (opcional)" style="margin-top:10px">
   <div id="songs"></div>
+  <p class="muted" style="font-size:15px">Não achou? Toque em <b>Baixar</b> aqui embaixo.</p>
+</section>
+
+<!-- 2b. buscar e baixar da internet -->
+<section id="v-net" class="hidden">
+  <h1>Buscar e baixar</h1>
+  <p class="sec intro">Busca no YouTube e baixa o áudio em MP3. Prepara sozinho; leva alguns minutos e depois aparece em <b>Músicas</b>.</p>
+  <form class="searchbar" id="net-form">
+    <input id="nq" type="search" placeholder="título ou artista" autocomplete="off" enterkeyhint="search">
+    <button class="primary" id="net-go" type="submit">Buscar</button>
+  </form>
+  <div id="net-mine"></div>
+  <div id="net-res"></div>
 </section>
 
 <!-- 3. minha fila -->
@@ -112,10 +143,10 @@
 <div id="msg"></div>
 
 <nav id="nav" class="hidden">
-  <button data-v="search" class="on">Buscar</button>
-  <button data-v="mine">Minha fila</button>
-  <button data-v="rank">Ranking</button>
-  <button data-v="join">Trocar nome</button>
+  <button data-v="search" class="on"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z"/></svg></i><b>Músicas</b></button>
+  <button data-v="net"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12 M7 10l5 5 5-5 M4 21h16"/></svg></i><b>Baixar</b></button>
+  <button data-v="mine"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8"/></svg></i><b>Minha fila</b></button>
+  <button data-v="rank"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3h8v7a4 4 0 0 1-8 0z M8 5H4v1a4 4 0 0 0 4 4 M16 5h4v1a4 4 0 0 1-4 4 M12 14v4 M8 21h8 M9.5 18h5"/></svg></i><b>Ranking</b></button>
 </nav>
 
 <script>
@@ -139,11 +170,16 @@ async function api(path, body) {
   return d;
 }
 function show(v) {
-  for (const x of ["join", "search", "mine", "rank"]) $("v-" + x).classList.toggle("hidden", x !== v);
+  for (const x of ["join", "search", "net", "mine", "rank"]) $("v-" + x).classList.toggle("hidden", x !== v);
   $("nav").classList.toggle("hidden", v === "join");
+  $("hdr").classList.toggle("hidden", v === "join" || !me);
+  $("hdr-name").textContent = me ? "Olá, " + me : "";
+  window.scrollTo(0, 0);
   for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === v);
   clearInterval(mineTimer);
-  if (v === "search") searchNow();
+  clearInterval(netTimer);
+  if (v === "search") { searchNow(); mineTimer = setInterval(searchNow, 15000); }
+  if (v === "net") { loadNet(); netTimer = setInterval(loadNet, 5000); if (!$("nq").value) $("nq").value = $("q").value; }
   if (v === "rank") { loadRank(); mineTimer = setInterval(loadRank, 10000); }
   if (v === "mine") { loadPhoto(); loadMine(); mineTimer = setInterval(loadMine, 5000); }
   if (v === "join") { $("name").value = me; $("name").focus(); }
@@ -231,7 +267,7 @@ async function searchNow() {
         <div class="grow">
           <div class="title">${esc(s.title)}</div>
           <div class="sec title">${esc(s.artist)}</div>
-          <span class="badge ${s.state}">${esc(s.label)}</span>
+          <div class="badges"><span class="badge ${s.state}">${esc(s.label)}</span></div>
         </div>
         <button class="primary" data-id="${s.id}" ${s.state === "ready" || s.state === "working" ? "" : "disabled"}>Pedir</button>
       </div>`).join("") : `<p class="muted">Nada encontrado.</p>`;
@@ -248,6 +284,50 @@ $("songs").addEventListener("click", async (e) => {
   } catch (err) { say(err.message); }
   e.target.disabled = false;
 });
+
+// ---- 2b. bibliotecas abertas (sem aprovacao; limites no app)
+let netTimer = null;
+function mmss(s) { if (!s) return ""; s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+$("net-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("nq").value.trim();
+  if (q.length < 2) { say("Escreva o título ou o artista"); $("nq").focus(); return; }
+  $("nq").blur();
+  $("net-go").disabled = true;
+  $("net-res").innerHTML = `<p class="muted">Buscando "${esc(q)}"...</p>`;
+  try {
+    const d = await api("/api/find?s=" + encodeURIComponent(S) + "&q=" + encodeURIComponent(q));
+    const warn = d.errors && d.errors.length ? `<p class="muted">${esc(d.errors.join("; "))}</p>` : "";
+    $("net-res").innerHTML = warn + (d.results.length ? d.results.map(r => `
+      <div class="card row">
+        <div class="grow">
+          <div class="title">${esc(r.title)}</div>
+          <div class="sec title">${esc(r.artist)}${r.duration ? " · " + mmss(r.duration) : ""}</div>
+          <div class="badges"><span class="badge">${esc(r.license)}</span>
+          ${r.label ? `<span class="badge working">${esc(r.label)}</span>` : ""}</div>
+        </div>
+        <button class="primary" data-key="${esc(r.key)}" ${r.state && r.state !== "error" ? "disabled" : ""}>Baixar</button>
+      </div>`).join("") : `<p class="muted">Nada encontrado no YouTube para "${esc(q)}". Tente outro nome ou o artista.</p>`);
+  } catch (err) { $("net-res").innerHTML = ""; say(err.message); }
+  $("net-go").disabled = false;
+});
+$("net-res").addEventListener("click", async (e) => {
+  const key = e.target.dataset.key; if (!key) return;
+  e.target.disabled = true;
+  try {
+    const d = await api("/api/fetch", { key, name: me });
+    say("Baixando \"" + d.title + "\". Quando ficar pronta, aparece em Músicas.", true);
+    loadNet();
+  } catch (err) { say(err.message); e.target.disabled = false; }
+});
+async function loadNet() {
+  try {
+    const list = await api("/api/fetches?s=" + encodeURIComponent(S) + "&name=" + encodeURIComponent(me));
+    $("net-mine").innerHTML = list.length ? `<div class="card"><div class="sec" style="font-weight:700">Seus downloads</div>` + list.map(j => `
+      <div style="margin:10px 0 2px"><div class="title">${esc(j.title)}</div>
+      <div class="badges"><span class="badge ${j.state === "error" ? "error" : j.state === "ready" ? "ready" : "working"}">${esc(j.label)}</span></div></div>`).join("") + `</div>` : "";
+  } catch (err) { /* silencioso: tenta de novo no proximo ciclo */ }
+}
 
 // ---- 3. minha fila (atualiza a cada 5 s so enquanto esta tela esta aberta)
 async function loadMine() {
@@ -286,7 +366,8 @@ async function loadRank() {
 $("rk-party").addEventListener("click", () => { rankAll = false; $("rk-party").classList.add("on"); $("rk-all").classList.remove("on"); loadRank(); });
 $("rk-all").addEventListener("click", () => { rankAll = true; $("rk-all").classList.add("on"); $("rk-party").classList.remove("on"); loadRank(); });
 
-$("nav").addEventListener("click", (e) => { if (e.target.dataset.v) show(e.target.dataset.v); });
+$("nav").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.v) show(b.dataset.v); });
+$("hdr-change").addEventListener("click", () => show("join"));
 
 // ---- inicio: confere o codigo da festa
 (async () => {

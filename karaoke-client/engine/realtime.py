@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import paths  # noqa: F401  (coloca shared/ no sys.path)
+from .smooth import PitchSmoother
 import yin
 from scoring import ScoringConfig
 
@@ -59,6 +60,7 @@ class Analyzer:
 
         n_hist = int(HISTORY_S / self.hop_s)
         self._hist: deque[float] = deque([math.nan] * n_hist, maxlen=n_hist)
+        self._smooth = PitchSmoother()      # so o grafico (engine/smooth.py)
         self._t = 0.0
         self._rms = 0.0
         self._peak = 0.0            # maior pico desde o ultimo snapshot
@@ -149,8 +151,9 @@ class Analyzer:
 
     def _frame(self, t: float, f0: float, conf: float, rms: float) -> None:
         midi = 69.0 + 12.0 * math.log2(f0 / 440.0) if f0 > 0 and conf >= CONF_MIN else math.nan
-        self._t, self._f0, self._conf, self._rms, self._midi = t, f0, conf, rms, midi
-        self._hist.append(midi)
+        shown = self._smooth.feed(midi)
+        self._t, self._f0, self._conf, self._rms, self._midi = t, f0, conf, rms, shown
+        self._hist.append(shown)
 
         m = self._measure
         if m is None:

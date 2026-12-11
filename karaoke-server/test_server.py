@@ -298,6 +298,90 @@ def test_ingest(tmp: Path) -> None:
     check("match forte tem precedencia", meta["title"] == "Certo")
 
 
+def test_youtube(tmp: Path) -> None:
+    """Provider do YouTube contra respostas falsas da API Go, sem rede."""
+    print("\nYOUTUBE")
+    from providers import net, youtube
+    from providers.base import NotPermitted, ProviderError
+
+    calls: list[tuple[str, dict]] = []
+    resp: dict = {}
+
+    def fake_json(url, params=None, **kw):
+        calls.append((url, dict(params or {})))
+        r = resp.get(url.rsplit("/", 1)[-1])
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def fake_download(url, dest, timeout=600):
+        calls.append((url, {}))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"ID3")
+        return dest
+
+    real = net.get_json, net.download
+    net.get_json, net.download = fake_json, fake_download
+    try:
+        sem = youtube.YoutubeProvider("")
+        check("sem endereco da API o youtube nao busca",
+              not sem.capabilities.can_search and sem.search("x") == [] and not calls)
+
+        p = youtube.YoutubeProvider("http://localhost:8090/")
+        reg = Registry()
+        full = Registry()
+        full.load_builtin({"youtube": {"api_url": "http://localhost:8090"}})
+        check("youtube e a unica fonte de busca na internet",
+              [x.name for x in full.searchable()] == ["youtube"], str(full.names()))
+        check("provider do youtube aceito pelo registro", reg.register(p))
+        resp["search"] = {"error": False, "results": [
+            {"id": "Ym2TACMyQ_Y", "channel": "Love Lyrice",
+             "title": "Imagine Dragons - Believer (Lyrics)",
+             "full_link": "https://youtube.com/watch?v=Ym2TACMyQ_Y", "duracao": "00:03:25"},
+            {"id": "abcdefghijk", "channel": "Luiz Gonzaga - Topic", "title": "Asa Branca",
+             "full_link": "https://youtube.com/watch?v=abcdefghijk", "duracao": "00:02:50"}]}
+        res = p.search("believer")
+        c = res[0] if res else Candidate(provider="x")
+        check("busca normal: artista e titulo saem do titulo do video",
+              len(res) == 2 and c.artist == "Imagine Dragons" and c.title == "Believer"
+              and c.duration_s == 205.0, f"{len(res)} {c.artist!r} {c.title!r} {c.duration_s}")
+        check("titulo sem separador usa o canal sem ' - Topic'",
+              len(res) == 2 and res[1].artist == "Luiz Gonzaga" and res[1].title == "Asa Branca")
+        check("licenca nao e inventada", c.license == youtube.LICENSE_UNKNOWN and c.may_fetch)
+        check("busca pede no maximo MAX_RESULTS", calls[-1][1].get("max_results") == youtube.MAX_RESULTS)
+        check("link colado do youtube roteia para o provider",
+              reg.route_url("https://youtu.be/Ym2TACMyQ_Y") is p)
+
+        resp["convert"] = {"error": False, "file": "/download/Imagine_Dragons_-_Believer.mp3"}
+        got = p.fetch(c, tmp / "yt")
+        check("download converte e baixa o mp3 da API",
+              got.name == "youtube-Ym2TACMyQ_Y.mp3" and got.read_bytes() == b"ID3"
+              and calls[-1][0] == "http://localhost:8090/download/Imagine_Dragons_-_Believer.mp3",
+              calls[-1][0])
+
+        c.may_fetch = False
+        try:
+            p.fetch(c, tmp / "yt")
+            check("faixa sem permissao recusada", False)
+        except NotPermitted:
+            check("faixa sem permissao recusada", True)
+
+        resp["search"] = net.NetError("conexao recusada")
+        try:
+            p.search("x")
+            check("erro de rede vira ProviderError com aviso claro", False)
+        except ProviderError as e:
+            check("erro de rede vira ProviderError com aviso claro", "indisponivel" in str(e), str(e))
+        resp["search"] = {"error": True, "message": "quotaExceeded"}
+        try:
+            p.search("x")
+            check("limite da cota vira aviso com a mensagem da API", False)
+        except ProviderError as e:
+            check("limite da cota vira aviso com a mensagem da API", "quotaExceeded" in str(e))
+    finally:
+        net.get_json, net.download = real
+
+
 def main() -> None:
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg e necessario para rodar estes testes")
@@ -306,6 +390,7 @@ def main() -> None:
         test_db(tmp)
         test_queue(tmp)
         test_ingest(tmp)
+        test_youtube(tmp)
     print("\n" + "=" * 62)
     print("tudo passou" if not fails else f"{fails} verificacoes falharam")
     sys.exit(1 if fails else 0)

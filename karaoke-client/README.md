@@ -61,7 +61,7 @@ escolha minha, não calibradas.
 E:\karaoke\.venv-client\Scripts\python.exe E:\karaoke\karaoke-client\test_client.py
 ```
 
-73 verificações. Motor de captura a 44,1 e 48 kHz: altura, histórico, aferição
+113 verificações. Motor de captura a 44,1 e 48 kHz: altura, histórico, aferição
 de ruído, nota sustentada firme e tremida, recusa sem voz, gate em execução.
 Execução inteira do pacote real, 8x mais rápida, com a voz original como
 cantor: todas as notas julgadas, clock alinhado, sem erro de oitava, sem falso
@@ -285,6 +285,117 @@ Ver `karaoke-slice/README.md`, seção "Letra completa". No cliente:
 - Link "Letra" no cartão: mostra a cobertura, os trechos sem letra e as linhas
   transcritas; "Refazer automático" ou colar a letra e "Salvar e sincronizar".
   Funciona também no notebook (o servidor refaz a letra).
+
+## Voz no fone, efeitos e dificuldade (11/12/2026)
+
+- **Retorno do microfone:** `engine/voicefx.py`, chamado pelo callback do
+  `Player` (stream duplex). O fone recebe música + voz; a fila da nota recebe
+  o microfone cru, então eco e afinador nunca mudam a pontuação. Dupla: o mic 2
+  entra no retorno por uma fila curta (até 40 ms).
+- **Eco de estúdio:** seis filtros pente (30 a 45 ms) com abafamento e um eco
+  curto de 110 ms. **Afinador:** cromático, linha de atraso com duas leituras
+  cruzadas, altura vinda do detector da sessão; soma ~10 ms ao retorno.
+  Medido: entrada 40 cents acima sai a 5 cents do semitom; 0,18 ms por bloco.
+- **Reforço automático** (ligado por padrão): o microfone USB do usuário
+  chegou com a voz entre -44 e -37 dB, uns 30 dB abaixo da música, e o retorno
+  quase não se ouvia. Leva a voz para -18 dB (ganho máximo +30 dB), com portão
+  de ruído abaixo de -56 dB para não virar chiado.
+- Atraso do retorno em Configurações > Áudio: medido no último dispositivo
+  aberto (com o mic USB e a caixa KG272, ~64 ms) ou estimado; acima de 25 ms
+  aparece aviso. **Não testado cantando com o retorno ligado.**
+- **Dificuldade:** `shared/scoring.py`, `DIFFICULTIES` e `config_for()`.
+  Muito difícil é a régua original. Gravada na coluna `performances.difficulty`
+  e mostrada no fim da música e no ranking. O ranking não separa os níveis.
+- **Prévia da biblioteca:** era cortada a cada mudança de estado do player
+  (comparava com "idle", que não existe). Agora toca no mesmo fone do karaokê e
+  com curva de volume mais alta.
+
+## Ajustes de 11/12/2026 (madrugada)
+
+- **Referência sem instrumento vazado:** `scoring.drop_weak_voice` tira os
+  quadros em que a trilha de voz está 40 dB abaixo do normal da música (ali o
+  detector media o instrumento). Aplicado ao carregar o pacote, então vale para
+  as músicas já preparadas; o `prepare.py` também já grava assim. Medido: 2 a
+  18% das notas por música (Xamego 614 -> 494 notas).
+- **Linha da voz mais estável na tela** (`engine/smooth.py`): mediana de 5
+  quadros, correção de pulo de oitava e média móvel. Só o desenho; a nota usa a
+  altura crua. No teste: tremido de 0,33 para 0,14 semitom.
+- **Abre na Biblioteca.**
+- **Zerar ranking** (tela Ranking, pede o PIN de remover música): as notas
+  viram "recusadas" com a data e saem de todos os rankings; nada é apagado.
+
+## Ícones: só vetores (11/12/2026)
+
+Regra do projeto: nenhum emoji nem símbolo de fonte como ícone. No app, use
+`qml/components/Icon.qml` (`Icon { name: "mic"; color: ...; size: 20 }`; os
+desenhos ficam no próprio arquivo, grade 24x24). Nas páginas HTML, SVG
+embutido com `currentColor`. O teste "nenhum emoji como icone" falha se algum
+voltar. O sustenido das notas (Dó♯) é escrita musical e fica.
+
+## Renomear música e capas (11/12/2026)
+
+- Na biblioteca, cada música pronta tem "Letra · Renomear · Remover" numa linha
+  própria. Renomear pede nome, artista (opcional) e o PIN; grava no banco e no
+  `meta.json` do pacote, com `name_locked`, para "Atualizar biblioteca" e a letra
+  refeita não trocarem o nome de volta. Funciona no modo servidor
+  (`rename_song` liberado no RPC do `api.py`).
+- Capas: aparecem inteiras (sem corte), sobre um fundo da própria capa
+  desfocada, com os cantos de cima arredondados como o cartão.
+
+## Busca e download pelo celular (11/12/2026)
+
+Na página do QR code, a aba **Baixar** (barra de baixo: Músicas, Baixar, Minha
+fila, Ranking). O convidado busca e baixa direto, sem aprovação do anfitrião; a
+música vai para o preparo e aparece na aba **Músicas** quando fica pronta. Desde
+11/12/2026 a biblioteca e a busca ficam em abas separadas; o nome de quem canta
+e o "trocar" ficam no topo.
+
+- Fonte: na primeira versão, só bibliotecas abertas (Internet Archive, itens
+  com licença declarada). Ainda em 11/12/2026 o código foi trocado fora desta
+  sessão para usar só o YouTube (`OPEN_SOURCES` em `engine/open_library.py`);
+  o Internet Archive continua disponível para voltar.
+- Limites: 3 músicas por pessoa a cada vez que o app abre, 2 baixando ao mesmo
+  tempo, faixas acima de 12 minutos não aparecem. A mesma música pedida por
+  duas pessoas baixa uma vez só.
+- Modo servidor: o app baixa e envia ao servidor, que prepara.
+- Desliga em Configurações > Músicas > "Busca pelo celular".
+- Testado de ponta a ponta em 11/12/2026: "The Entertainer" (Scott Joplin,
+  domínio público declarado) pedido pelo celular, 4,7 MB baixados em segundos,
+  pronto em ~30 s, apareceu na lista como "cantável, sem letra" (piano). Em
+  "Seus downloads" o status passa a "pronta" quando a música entra na lista.
+- Modo servidor testado em 11/12/2026 (servidor de teste na mesma máquina, com
+  o Internet Archive): baixou em 6 s, o servidor preparou e ficou pronta em
+  54 s. O teste achou uma falha: com app e servidor dividindo a pasta
+  `musicas/`, o app apagava o arquivo que o servidor tinha acabado de receber.
+  Corrigido: `ServerClient.upload` devolve onde o servidor guardou e o app só
+  apaga a cópia se for outro arquivo.
+- Rotas: `GET /api/find`, `POST /api/fetch`, `GET /api/fetches` (todas pedem o
+  código da festa).
+
+Também em 11/12/2026: o volume do microfone (quanto você se ouve) fica no topo
+de Configurações > Áudio, painel "Sua voz na caixa", de 0 a 200%. E as barras
+das notas voltaram na tela da música (o tipo numérico das notas tinha mudado
+com a limpeza da referência).
+
+## Teste do uso fora de casa (11/12/2026)
+
+App de verdade em modo servidor, com cache vazio (como notebook novo), ligado a
+um servidor de teste no IP do Tailscale deste desktop: 23 de 23 passos ok
+(biblioteca, capas, baixar e tocar, fila, celular, ranking, letra, música nova
+preparada no servidor, servidor cai e volta). Achados e corrigidos:
+- celular não conseguia entrar na fila em modo servidor (argumentos com nome
+  não chegavam ao servidor; `_rpc` agora manda `kwargs`);
+- encerrar a música logo no início deixava a fila "cantando agora" para sempre;
+- com o servidor fora, listas e ações davam erro (agora ficam com a última
+  lista e avisam "Sem conexão com o servidor").
+Também corrigido: a busca de letra (`karaoke-slice/lyrics.py`) aceitava a
+"melhor" entrada do LRCLIB mesmo sem bater (um tom "Tom de Teste" virou "Tom de
+Pele", com outra letra e outro nome). Agora o título precisa bater (75% das
+palavras que identificam a música) e a duração ficar dentro de 25% ou 30 s;
+senão a letra é transcrita da voz. Nas 10 músicas atuais a escolha não mudou.
+Não testado: notebook de verdade pela internet. Cada música manda ~29 MB
+(áudio em FLAC). A busca do celular aponta para a API do YouTube em
+localhost:8090, que não existe no notebook.
 
 ## Pendências conhecidas
 

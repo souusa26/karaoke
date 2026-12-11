@@ -22,7 +22,10 @@ from .base import API_VERSION, AudioSource, Candidate
 
 log = logging.getLogger(__name__)
 
-BUILTIN = ["local_files", "jamendo", "internet_archive"]
+# 11/12/2026: a pedido do usuario, a busca na internet usa so o YouTube (API
+# local em Go). jamendo.py e internet_archive.py continuam no projeto; para
+# religar, basta voltar os nomes para esta lista.
+BUILTIN = ["local_files", "youtube"]
 
 
 class Registry:

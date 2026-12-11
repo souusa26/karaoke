@@ -164,6 +164,32 @@ class Library:
                    if q in server_db.normalize_name(f"{s['title']} {s['artist'] or ''}")]
         return out
 
+    def rename_song(self, song_id: int, title: str, artist: str = "") -> dict:
+        """Troca titulo e artista. Grava no banco e no meta.json do pacote (que
+        a "Atualizar biblioteca" rele) e marca name_locked, para a letra
+        refeita nao trocar o nome de volta. O PIN e conferido por quem chama."""
+        title = " ".join(str(title or "").split())[:120]
+        artist = " ".join(str(artist or "").split())[:120]
+        if not title:
+            raise ValueError("o nome da música não pode ficar vazio")
+        s = self.song(song_id)
+        if not s:
+            raise ValueError("música não encontrada")
+        if s.get("dir"):
+            mp = Path(s["dir"]) / "meta.json"
+            try:
+                meta = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+            except (OSError, ValueError):
+                meta = {}
+            meta.update(title=title, artist=artist or None, name_locked=True)
+            tmp = mp.with_suffix(".json.part")
+            tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(mp)
+        with self.lock:
+            self.db.mark_song(song_id, title=title, artist=artist or None)
+        self.changed()
+        return {"title": title, "artist": artist}
+
     def trash_song(self, song_id: int, inbox: Path | None = None) -> Path:
         """Tira a musica da biblioteca: move a pasta do pacote (e o audio de
         origem, se estiver em musicas/) para lixeira/. Nada e apagado: o
@@ -262,14 +288,29 @@ class Library:
                "(SELECT so.title FROM performances p2 JOIN songs so ON so.id=p2.song_id "
                " WHERE p2.singer_id=p.singer_id AND p2.rejected=0 "
                + ("AND p2.song_id=? " if song_id is not None else "")
-               + "ORDER BY p2.total DESC LIMIT 1) AS song "
+               + "ORDER BY p2.total DESC LIMIT 1) AS song, "
+               "(SELECT p3.difficulty FROM performances p3 "
+               " WHERE p3.singer_id=p.singer_id AND p3.rejected=0 "
+               + ("AND p3.song_id=? " if song_id is not None else "")
+               + "ORDER BY p3.total DESC LIMIT 1) AS difficulty "
                "FROM performances p JOIN singers s ON s.id=p.singer_id "
                f"WHERE {' AND '.join(where)} GROUP BY p.singer_id "
                "ORDER BY best DESC LIMIT ?")
-        sub = [song_id] if song_id is not None else []
+        sub = [song_id, song_id] if song_id is not None else []
         with self.lock:
             rows = self.db.q(sql, *sub, *args, limit)
         return [dict(r) for r in rows]
+
+    def reset_ranking(self) -> int:
+        """Zera o ranking (Esta festa e Sempre). Nada e apagado: as notas viram
+        "recusadas" com o motivo e a data, entao saem de todos os rankings e
+        do "seu melhor", e ficam no banco para consulta. Devolve quantas."""
+        reason = "ranking zerado em " + time.strftime("%d/%m/%Y %H:%M")
+        with self.lock:
+            cur = self.db.run("UPDATE performances SET rejected=1, reject_reason=? WHERE rejected=0",
+                              reason)
+        self.changed()
+        return int(cur.rowcount)
 
     def rank_of(self, singer: str, session_only: bool = True) -> tuple[int, int]:
         """(posicao, total) do cantor no ranking geral da sessao. (0, n) se fora."""

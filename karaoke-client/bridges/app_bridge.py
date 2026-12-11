@@ -20,12 +20,13 @@ from PySide6.QtQuick import QQuickImageProvider
 
 from engine import covers
 from engine import preparer as prepmod
-from engine.downloader import Downloader
+from engine.downloader import DEFAULT_YOUTUBE_API, Downloader
 from engine.guest_server import DEFAULT_PORT, GuestServer, local_addresses  # leve: aiohttp so no start
 from engine.library import TRASH, Library
 from engine.photos import PhotoStore
 from engine.pin import PinGuard
 from engine.server_client import ServerClient, ServerError
+from engine.open_library import GuestFetcher, OpenDownloader
 from engine.paths import CLIENT_DIR
 
 
@@ -56,6 +57,21 @@ class QrProvider(QQuickImageProvider):
         if size is not None:
             size.setWidth(img.width()); size.setHeight(img.height())
         return img
+
+
+def _offline_safe(fn):
+    """Acao do usuario em modo servidor com a internet fora: vira aviso na tela
+    em vez de erro solto (e o app segue usavel)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrap(self, *a):
+        try:
+            return fn(self, *a)
+        except ServerError:
+            self.toast.emit("Sem conexão com o servidor agora. Tente de novo em instantes")
+            return None
+    return wrap
 
 
 class AppBridge(QObject):
@@ -102,12 +118,19 @@ class AppBridge(QObject):
         self._current_item: dict | None = None
         self._result: dict = {}
         # busca na internet e downloads
-        self.dl = self.server.dl if self.server else Downloader(store.last("jamendo", "") or "")
+        self.dl = self.server.dl if self.server else Downloader(store.last("jamendo", "") or "",
+                                                                  store.last("youtube_api", None) or DEFAULT_YOUTUBE_API)
         self._remote: list[dict] = []
         self._remote_q = ""
         self._remote_busy = False
         self._remote_errors: list[str] = []
         self._downloads: dict[str, dict] = {}     # chave do resultado -> estado
+        # convidados: busca e download pelo YouTube (API Go), sem aprovacao, com limites
+        self.guest_fetch = GuestFetcher(OpenDownloader(store.last("jamendo", "") or "",
+                                                       store.last("youtube_api", None) or DEFAULT_YOUTUBE_API),
+                                        self._guest_deliver, is_ready=self._guest_ready)
+        self.guest_fetch.enabled = bool(store.last("guest_downloads", True))
+        self.guest.fetcher = self.guest_fetch
         # capas: uma passada por vez, numa thread
         self._banner_lock = threading.Lock()
         self._banner_rev = 0
@@ -201,7 +224,12 @@ class AppBridge(QObject):
         """Pacotes prontos e, se houver o ambiente do servidor nesta maquina,
         os audios da pasta musicas/ que ainda nao foram preparados."""
         out = []
-        for s in self.lib.songs(self._query):
+        try:
+            found = self.lib.songs(self._query)
+            self._last_songs = found
+        except ServerError:              # servidor fora do ar: mostra a ultima lista
+            found = getattr(self, "_last_songs", [])
+        for s in found:
             out.append({
                 "id": s["id"], "title": s["title"], "artist": s["artist"] or "",
                 "duration": s["duration_s"] or 0, "range": s["difficulty"] or 0,
@@ -291,7 +319,10 @@ class AppBridge(QObject):
         toca, para a troca nao esperar download."""
         if getattr(self, "_prefetching", False) or not self.server.online:
             return
-        q = self.lib.next_item()
+        try:
+            q = self.lib.next_item()
+        except ServerError:              # caiu entre a checagem e a consulta
+            return
         if not q:
             return
         self._prefetching = True
@@ -387,6 +418,36 @@ class AppBridge(QObject):
             return f"Não consegui remover: {e}"
         self.toast.emit(f"\"{s['title'] if s else 'Música'}\" foi para a lixeira ({TRASH})")
         self.libraryChanged.emit()
+        return ""
+
+    @Slot(int, str, str, str, result=str)
+    def renameSong(self, song_id: int, title: str, artist: str, pin: str) -> str:
+        """Renomeia com o PIN. Devolve "" se renomeou, ou o motivo."""
+        ok, msg = self.pin.check(pin)
+        if not ok:
+            return msg
+        try:
+            r = self.lib.rename_song(song_id, title, artist)
+        except (OSError, ValueError, ServerError) as e:
+            return f"Não consegui renomear: {e}"
+        self.toast.emit(f"Renomeada para \"{r['title']}\"")
+        self.libraryChanged.emit()
+        self.queueChanged.emit()
+        self.rankingChanged.emit()
+        return ""
+
+    @Slot(str, result=str)
+    def resetRanking(self, pin: str) -> str:
+        """Zera o ranking com o PIN. Devolve "" se zerou, ou o motivo."""
+        ok, msg = self.pin.check(pin)
+        if not ok:
+            return msg
+        try:
+            n = self.lib.reset_ranking()
+        except (OSError, ValueError, ServerError) as e:
+            return f"Não consegui zerar: {e}"
+        self.toast.emit(f"Ranking zerado ({n} notas guardadas no histórico)")
+        self.rankingChanged.emit()
         return ""
 
     @Slot(str, str, result=str)
@@ -503,8 +564,8 @@ class AppBridge(QObject):
     def remoteNote(self) -> str:
         srcs = self.dl.sources()
         note = "Fontes: " + (", ".join(srcs) if srcs else "nenhuma")
-        if "Jamendo" not in srcs:
-            note += ". Jamendo entra quando o client_id for informado em Configurações > Músicas"
+        if "YouTube" not in srcs:
+            note += ". YouTube entra quando o endereço da API for informado em Configurações > Músicas"
         if self._remote_errors:
             note += ". Avisos: " + "; ".join(self._remote_errors)
         return note
@@ -552,6 +613,47 @@ class AppBridge(QObject):
             self._ping.emit()
         threading.Thread(target=work, daemon=True, name="download").start()
 
+    def _guest_deliver(self, path: Path) -> None:
+        """Arquivo baixado pelo celular: prepara aqui ou manda ao servidor."""
+        if self.server:
+            stored = self.server.upload(path)          # o servidor prepara ao receber
+            same = False
+            try:
+                same = bool(stored) and Path(stored).resolve() == path.resolve()
+            except OSError:
+                pass
+            if not same:            # app e servidor na mesma maquina: o arquivo e o do servidor
+                try:
+                    path.unlink()
+                    path.with_name(path.name + ".source.json").unlink(missing_ok=True)
+                except OSError:
+                    pass
+        elif prepmod.available():
+            self.prep.submit(path)
+        else:
+            raise RuntimeError("preparo indisponível neste computador")
+        self.toast.emit(f"Convidado baixou \"{path.stem}\": preparando")
+
+    def _guest_ready(self, stem: str) -> bool:
+        """A musica baixada pelo celular ja esta na biblioteca? O nome da
+        musica nasce do nome do arquivo ("Artista - Titulo")."""
+        want = stem.strip().lower()
+        for s in self.lib.songs(stem.split(" - ")[-1]):
+            names = {(s["title"] or "").lower(), f"{s['artist'] or ''} - {s['title'] or ''}".lower()}
+            if want in names:
+                return True
+        return False
+
+    @Property(bool, notify=settingsChanged)
+    def guestDownloads(self) -> bool:
+        return self.guest_fetch.enabled
+
+    @Slot(bool)
+    def setGuestDownloads(self, on: bool) -> None:
+        self.guest_fetch.enabled = bool(on)
+        self._store.set_last(guest_downloads=bool(on))
+        self.settingsChanged.emit()
+
     @Property(str, notify=settingsChanged)
     def jamendoId(self) -> str:
         return self._store.last("jamendo", "") or ""
@@ -561,6 +663,23 @@ class AppBridge(QObject):
         v = v.strip()
         self._store.set_last(jamendo=v)
         self.dl.set_jamendo(v)
+        self.guest_fetch.dl.set_jamendo(v)
+        self.settingsChanged.emit()
+        self.remoteChanged.emit()
+
+    @Property(str, notify=settingsChanged)
+    def youtubeApi(self) -> str:
+        # Unica fonte de busca: sem nada salvo, assume a API na porta 8090.
+        return self._store.last("youtube_api", None) or DEFAULT_YOUTUBE_API
+
+    @Slot(str)
+    def setYoutubeApi(self, v: str) -> None:
+        v = v.strip().rstrip("/")
+        if v and not v.lower().startswith(("http://", "https://")):
+            v = "http://" + v          # "localhost:8090" colado sem esquema
+        self._store.set_last(youtube_api=v)
+        self.dl.set_youtube(v)
+        self.guest_fetch.dl.set_youtube(v or DEFAULT_YOUTUBE_API)
         self.settingsChanged.emit()
         self.remoteChanged.emit()
 
@@ -642,6 +761,7 @@ class AppBridge(QObject):
         self.navigate.emit("perform")
 
     @Slot(int)
+    @_offline_safe
     def singNow(self, song_id: int) -> None:
         s = self.lib.song(song_id)
         if not s:
@@ -649,6 +769,7 @@ class AppBridge(QObject):
         self._load_for(s, self._singer, None)
 
     @Slot(int, str, str)
+    @_offline_safe
     def sing(self, song_id: int, singer: str, partner: str) -> None:
         """Cantar agora, solo (partner vazio) ou em dupla."""
         s = self.lib.song(song_id)
@@ -661,6 +782,7 @@ class AppBridge(QObject):
         self._load_for(s, singer, None, partner)
 
     @Slot(int, str, str)
+    @_offline_safe
     def enqueueWith(self, song_id: int, singer: str, partner: str) -> None:
         try:
             self.lib.enqueue(singer or self._singer, song_id, "notebook", partner or "")
@@ -670,6 +792,7 @@ class AppBridge(QObject):
         self.toast.emit(f"Na fila, posição {len(self.lib.queue())}")
 
     @Slot(int, str)
+    @_offline_safe
     def enqueue(self, song_id: int, singer: str) -> None:
         try:
             r = self.lib.enqueue(singer or self._singer, song_id)
@@ -709,14 +832,17 @@ class AppBridge(QObject):
         self.toast.emit(f"{n} foto(s) apagada(s)")
 
     @Slot(int, int)
+    @_offline_safe
     def moveItem(self, item_id: int, to_index: int) -> None:
         self.lib.move(item_id, to_index)
 
     @Slot(int)
+    @_offline_safe
     def removeItem(self, item_id: int) -> None:
         self.lib.remove(item_id)
 
     @Slot()
+    @_offline_safe
     def startNext(self) -> None:
         q = self.lib.next_item()
         if q is None:
@@ -750,6 +876,16 @@ class AppBridge(QObject):
 
     def _on_perform_state(self) -> None:
         st = self._perform.state
+        if st == "error" and self._current_item:
+            # musica encerrada sem nota (ex.: parou logo no inicio): libera a
+            # fila, senao o item fica "cantando agora" para sempre
+            try:
+                self.lib.set_queue_state(self._current_item["id"], "done")
+            except (ServerError, OSError, ValueError):
+                pass
+            self._current_item = None
+            self.queueChanged.emit()
+            return
         if st != "finished":
             return
         r = dict(self._perform.result)
@@ -801,9 +937,14 @@ class AppBridge(QObject):
 
     @Slot(int, bool, result="QVariantList")
     def ranking(self, song_id: int, session_only: bool) -> list:
-        rows = self.lib.ranking(None if song_id < 0 else song_id, session_only)
+        try:
+            rows = self.lib.ranking(None if song_id < 0 else song_id, session_only)
+        except ServerError:              # servidor fora do ar: ranking vazio, sem quebrar
+            rows = []
+        from scoring import DIFFICULTY_LABEL
         return [{"name": r["name"], "color": r["color"] or "#FF2D95", "best": r["best"] or 0,
-                 "runs": r["runs"], "song": r["song"] or "", "photo": self.photoUrl(r["name"])}
+                 "runs": r["runs"], "song": r["song"] or "", "photo": self.photoUrl(r["name"]),
+                 "level": DIFFICULTY_LABEL.get(r.get("difficulty") or "muito_dificil", "")}
                 for r in rows]
 
     @Property("QVariantList", notify=rankingChanged)

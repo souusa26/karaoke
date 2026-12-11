@@ -10,6 +10,9 @@ O que ele faz:
   palavra por palavra, calcula a dificuldade e gera a capa.
 - **Avalia o canto de verdade.** Compara altura, ritmo, estabilidade e dinâmica
   de quem canta com a voz original da gravação, ao vivo, enquanto a música toca.
+- **Sua voz no fone** junto com a música, com eco de estúdio e afinador
+  automático (só no fone; a nota usa a voz sem efeito).
+- **Quatro níveis de dificuldade:** Fácil, Médio, Difícil e Muito difícil.
 - **Ranking entre pessoas** e **dupla** com dois microfones.
 - **Fila pelo celular.** Os convidados leem um QR, escolhem a música, entram na
   fila, tiram uma foto opcional e veem o ranking.
@@ -42,7 +45,11 @@ foto opcional), pedir a música e acompanhar o ranking.
 |---|---|---|
 | <img src="karaoke-docs/imagens/celular-entrar.jpg" width="240"> | <img src="karaoke-docs/imagens/celular-busca.jpg" width="240"> | <img src="karaoke-docs/imagens/celular-ranking.jpg" width="240"> |
 
-As configurações ficam em [karaoke-docs/imagens/configuracoes.png](karaoke-docs/imagens/configuracoes.png).
+**Configurações > Áudio:** retorno da voz, eco, afinador e dificuldade.
+
+![Configurações de áudio](karaoke-docs/imagens/configuracoes-audio.png)
+
+A aba de microfone está em [karaoke-docs/imagens/configuracoes.png](karaoke-docs/imagens/configuracoes.png).
 
 ## Como funciona
 
@@ -109,7 +116,7 @@ cd karaoke-slice;  ..\.venv-server\Scripts\python.exe test_slice.py
 cd karaoke-server; ..\.venv-server\Scripts\python.exe test_server.py
 ```
 
-Hoje: 73 verificações no cliente, 57 no servidor e 15 performances sintéticas
+Hoje: 113 verificações no cliente, 57 no servidor e 15 performances sintéticas
 na fatia, todas passando.
 
 ## Documentação

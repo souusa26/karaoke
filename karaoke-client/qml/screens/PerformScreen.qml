@@ -296,14 +296,18 @@ Item {
         color: Theme.withAlpha(Theme.bgDeep, 0.92)
         border.color: Theme.neonAmber
         border.width: 2
-        Text {
+        Row {
             id: warnText
             anchors.centerIn: parent
-            text: "⚠  O microfone está ouvindo a música. Use fone de ouvido."
-            color: Theme.neonAmber
-            font.family: Typography.text
-            font.pixelSize: Typography.label
-            font.weight: Font.Bold
+            spacing: Theme.s2
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: "alert"; color: Theme.neonAmber; size: 20 }
+            Text {
+                text: "O microfone está ouvindo a música. Use fone de ouvido."
+                color: Theme.neonAmber
+                font.family: Typography.text
+                font.pixelSize: Typography.label
+                font.weight: Font.Bold
+            }
         }
     }
 
@@ -363,14 +367,18 @@ Item {
                     font.family: Typography.text
                     font.pixelSize: Typography.label
                 }
-                Text {
+                Row {
                     Layout.alignment: Qt.AlignHCenter
                     visible: root.st === "ready"
-                    text: "🎧  Fone no ouvido. Espaço ou Enter para começar."
-                    color: Theme.neonAmber
-                    font.family: Typography.text
-                    font.pixelSize: Typography.label
-                    font.weight: Font.DemiBold
+                    spacing: Theme.s2
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "headphones"; color: Theme.neonAmber; size: 20 }
+                    Text {
+                        text: "Fone no ouvido. Espaço ou Enter para começar."
+                        color: Theme.neonAmber
+                        font.family: Typography.text
+                        font.pixelSize: Typography.label
+                        font.weight: Font.DemiBold
+                    }
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter

@@ -21,7 +21,8 @@ from providers.registry import Registry  # noqa: E402
 __all__ = ["net", "Candidate", "NotPermitted", "ProviderError", "registry"]
 
 
-def registry(jamendo_client_id: str = "") -> Registry:
+def registry(jamendo_client_id: str = "", youtube_api_url: str = "") -> Registry:
     reg = Registry()
-    reg.load_builtin({"jamendo": {"client_id": jamendo_client_id}})
+    reg.load_builtin({"jamendo": {"client_id": jamendo_client_id},
+                      "youtube": {"api_url": youtube_api_url}})
     return reg

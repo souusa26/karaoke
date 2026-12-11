@@ -22,8 +22,10 @@ from pathlib import Path
 import numpy as np
 
 from . import paths  # noqa: F401
+from .smooth import PitchSmoother
 import yin
-from scoring import (PitchTrack, ScoringConfig, score_performance, speaker_bleed_pitch,
+from scoring import (DEFAULT_DIFFICULTY, PitchTrack, ScoringConfig, config_for,
+                     score_performance, speaker_bleed_pitch,
                      speaker_bleed_ratio)
 
 from .package import SongPackage
@@ -108,7 +110,8 @@ class _NoteAcc:
 
 class PerformSession:
     def __init__(self, pkg: SongPackage, player, comp_s: float, rms_gate: float | None,
-                 save: bool = True, source: "queue.Queue | None" = None, tag: str = "") -> None:
+                 save: bool = True, source: "queue.Queue | None" = None, tag: str = "",
+                 difficulty: str = DEFAULT_DIFFICULTY) -> None:
         self.pkg = pkg
         self.queue = source if source is not None else player.queue   # microfone desta pessoa
         self.tag = tag              # sufixo do arquivo salvo (dupla: "-2")
@@ -119,7 +122,8 @@ class PerformSession:
         self.hop_s = player.hop / self.sr
         if abs(self.hop_s - pkg.reference.hop) > 1e-9:
             raise ValueError(f"grade do cliente ({self.hop_s}s) difere da referencia ({pkg.reference.hop}s)")
-        self.cfg = ScoringConfig()
+        self.difficulty = difficulty
+        self.cfg = config_for(difficulty)     # tolerancias do nivel escolhido
         self.detector = yin.StreamingPitch(
             sr=self.sr, window=window_for(self.sr), hop=player.hop,
             rms_gate=rms_gate if rms_gate is not None else yin.RMS_GATE,
@@ -147,6 +151,7 @@ class PerformSession:
         self._cur_note = -1
         self._streak = 0.0
         self._trail: deque = deque(maxlen=int(TRAIL_S / self.hop_s))
+        self._smooth = PitchSmoother()      # so a linha da tela (engine/smooth.py)
         self._last_ref = math.nan
         self._watch = BleedWatch(pkg.playback_midi)
 
@@ -215,6 +220,9 @@ class PerformSession:
     def _frame(self, t: float, f0: float, conf: float) -> None:
         ts = t - self.comp_s                 # instante da musica deste quadro
         user = 69.0 + 12.0 * math.log2(f0 / 440.0) if f0 > 0 and conf >= CONF_MIN else math.nan
+        fx = getattr(self.player, "fx2" if self.tag else "fx", None)
+        if fx is not None:
+            fx.midi = user                    # o afinador do retorno segue esta voz
         ref = self.pkg.reference
         j = int(round(ts / ref.hop))
         r = ref.midi[j] if 0 <= j < len(ref.midi) else math.nan
@@ -235,12 +243,18 @@ class PerformSession:
 
         anchor = self.pkg.notes[k].midi if in_note else (r if not math.isnan(r) else self._last_ref)
         if math.isnan(user):
-            disp, cents = math.nan, 0.0
+            cents = 0.0
         elif math.isnan(anchor):
-            disp, cents = user, 0.0
+            cents = 0.0
         else:
-            d = fold(user - anchor)
-            disp, cents = anchor + d, d * 100.0
+            cents = fold(user - anchor) * 100.0          # a nota usa o valor cru
+        shown = self._smooth.feed(user)                  # a tela usa o suavizado
+        if math.isnan(shown):
+            disp = math.nan
+        elif math.isnan(anchor):
+            disp = shown
+        else:
+            disp = anchor + fold(shown - anchor)
 
         if in_note:
             acc = self._acc[k]
@@ -255,7 +269,8 @@ class PerformSession:
         else:
             self._streak = 0.0
 
-        self._t, self._disp, self._cents = ts, disp, cents
+        shown_cents = (disp - anchor) * 100.0 if not (math.isnan(disp) or math.isnan(anchor)) else 0.0
+        self._t, self._disp, self._cents = ts, disp, shown_cents
         self._trail.append((ts, disp))
 
     def _judge(self, k: int) -> None:
@@ -322,6 +337,7 @@ class PerformSession:
             "latency_comp_ms": round(self.comp_s * 1000, 1),
             "overflows": self.player.overflows,
             "client": "karaoke-client",
+            "difficulty": self.difficulty,
             # contorno cantado na grade da referencia (t = i*hop - comp), para
             # diagnostico e recalculo quando os pesos forem calibrados
             "user_hop": self.hop_s,

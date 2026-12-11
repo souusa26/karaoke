@@ -32,7 +32,7 @@ correspondente.
 |---|---|---|
 | `karaoke-slice` | Scoring, detector de altura, preparo e execução de uma música | Validado. 15 casos sintéticos |
 | `karaoke-server` | Banco, fila de jobs, providers, ingestão | Validado. 57 verificações |
-| `karaoke-client` | Cliente PySide6/QML: todas as telas, fila e página dos convidados | Fases 1 a 8 (4 a 8 em modo local, sem API do servidor), capas, papel de parede, busca na internet, dupla com dois microfones, remoção com PIN, modo servidor pelo Tailscale, foto dos convidados e prévia na biblioteca, ranking no celular, letra completa (transcrição dos trechos sem letra e editor). 73 verificações |
+| `karaoke-client` | Cliente PySide6/QML: todas as telas, fila e página dos convidados | Fases 1 a 8 (4 a 8 em modo local, sem API do servidor), capas, papel de parede, busca na internet, dupla com dois microfones, remoção e renomear com PIN, modo servidor pelo Tailscale, foto dos convidados e prévia na biblioteca, ranking no celular, letra completa (transcrição dos trechos sem letra e editor), voz no fone com eco e afinador, níveis de dificuldade. 113 verificações |
 | `shared` | `scoring.py` e `yin.py`, cópia única usada por todos | Movidos da `karaoke-slice` em 10/12/2026 |
 
 Arquivos de clicar em `E:\karaoke`: **karaoke** (abre o app no desktop, modo

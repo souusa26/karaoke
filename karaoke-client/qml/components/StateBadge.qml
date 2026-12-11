@@ -12,7 +12,8 @@ Rectangle {
     implicitWidth: label.implicitWidth + Theme.s5
     implicitHeight: 26
     radius: Theme.radiusPill
-    color: Theme.withAlpha(tone, 0.15)
+    // fundo escuro por baixo do tom: le sobre capa clara tambem
+    color: Qt.tint(Theme.withAlpha(Theme.bgDeep, 0.85), Theme.withAlpha(tone, 0.18))
     border.color: tone
     border.width: 1
 

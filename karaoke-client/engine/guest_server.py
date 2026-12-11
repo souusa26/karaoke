@@ -64,6 +64,7 @@ class GuestServer:
         self.lib = library
         self.photos = photos or PhotoStore()
         self.port = port
+        self.fetcher = None        # GuestFetcher (engine/open_library.py), posto pelo app
         self.error = ""
         self.running = False
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -160,6 +161,32 @@ class GuestServer:
                 "partner": q.get("partner") or ""} for q in self.lib.my_queue(name)]
         return web.json_response(out)
 
+    # ---- busca em bibliotecas abertas (engine/open_library.py) -------------
+
+    async def find(self, req: web.Request) -> web.Response:
+        self._check(req, req.query.get("s"))
+        if self.fetcher is None:
+            return web.json_response({"results": [], "errors": ["busca indisponível"], "sources": []})
+        q = " ".join(req.query.get("q", "").split())[:100]
+        if len(q) < 2:
+            return web.json_response({"results": [], "errors": [], "sources": self.fetcher.sources()})
+        loop = asyncio.get_running_loop()
+        res, errs = await loop.run_in_executor(None, self.fetcher.search, q)
+        return web.json_response({"results": res[:20], "errors": errs, "sources": self.fetcher.sources(),
+                                  "enabled": self.fetcher.enabled})
+
+    async def fetch(self, req: web.Request) -> web.Response:
+        data = await req.json()
+        self._check(req, data.get("s"))
+        if self.fetcher is None:
+            return web.json_response({"error": "busca indisponível"}, status=400)
+        r = self.fetcher.request(str(data.get("key", "")), str(data.get("name", "")))
+        return web.json_response(r, status=400 if "error" in r else 200)
+
+    async def fetches(self, req: web.Request) -> web.Response:
+        self._check(req, req.query.get("s"))
+        return web.json_response(self.fetcher.jobs(req.query.get("name", "")) if self.fetcher else [])
+
     # ---- ciclo de vida ------------------------------------------------------
 
     def start(self) -> None:
@@ -185,6 +212,9 @@ class GuestServer:
                 web.post("/api/photo", self.photo),
                 web.get("/api/ranking", self.ranking),
                 web.get("/api/photo", self.photo_get),
+                web.get("/api/find", self.find),
+                web.post("/api/fetch", self.fetch),
+                web.get("/api/fetches", self.fetches),
             ])
             self._runner = web.AppRunner(app, access_log=None)
             try:

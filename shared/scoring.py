@@ -108,6 +108,57 @@ class ScoringConfig:
         return self.w_pitch + self.w_timing + self.w_stability + self.w_dynamics
 
 
+# Niveis de dificuldade (pedido do usuario em 11/12/2026). "muito_dificil" e
+# a configuracao original, sem mudanca. Os outros abrem as tolerancias
+# (afinacao, ritmo, estabilidade), pesam menos a parte da musica nao cantada
+# e curvam a nota final para cima. Valores escolhidos, NAO calibrados com voz
+# real, como o resto do ScoringConfig.
+DIFFICULTIES: dict[str, dict] = {
+    "muito_dificil": {},
+    "dificil": {"pitch_sigma_cents": 85.0, "timing_sigma_s": 0.18,
+                "stability_sigma_cents": 95.0, "coverage_exponent": 0.7,
+                "display_gamma": 0.9},
+    "medio": {"pitch_sigma_cents": 120.0, "timing_sigma_s": 0.25,
+              "stability_sigma_cents": 130.0, "coverage_exponent": 0.6,
+              "pitch_gate_exponent": 0.2, "min_coverage_frac": 0.3,
+              "display_gamma": 0.8},
+    "facil": {"pitch_sigma_cents": 180.0, "timing_sigma_s": 0.35,
+              "stability_sigma_cents": 190.0, "coverage_exponent": 0.5,
+              "pitch_gate_exponent": 0.15, "min_coverage_frac": 0.25,
+              "display_gamma": 0.7},
+}
+DIFFICULTY_LABEL = {"muito_dificil": "Muito difícil", "dificil": "Difícil",
+                    "medio": "Médio", "facil": "Fácil"}
+DEFAULT_DIFFICULTY = "muito_dificil"
+
+
+WEAK_VOICE_DB = 40.0
+
+
+def drop_weak_voice(track: PitchTrack, below_db: float = WEAK_VOICE_DB) -> PitchTrack:
+    """Tira da referencia os quadros em que a trilha de voz esta quase muda.
+
+    A referencia sai do vocals.wav do Demucs, mas a separacao deixa vazar um
+    pouco de instrumento. Onde a voz esta 40 dB abaixo do normal da musica, o
+    detector mede o instrumento (sanfona, sintetizador) e a nota passava a
+    seguir o instrumental. Medido em 11/12/2026: 2 a 18% das notas de
+    referencia por musica (Xamego 18%, Lua Cheia 12%, Loser 12%).
+    """
+    voiced = ~np.isnan(track.midi)
+    if not voiced.any() or len(track.rms) != len(track.midi):
+        return track
+    db = 20.0 * np.log10(np.maximum(track.rms, 1e-9))
+    floor = float(np.percentile(db[voiced], 95)) - below_db
+    midi = track.midi.copy()
+    midi[voiced & (db < floor)] = np.nan
+    return PitchTrack(track.hop, midi, track.rms, track.t0)
+
+
+def config_for(level: str | None) -> ScoringConfig:
+    """ScoringConfig do nivel; nivel desconhecido = o original."""
+    return ScoringConfig(**DIFFICULTIES.get(level or DEFAULT_DIFFICULTY, {}))
+
+
 @dataclass
 class ScoreBreakdown:
     total: float                       # 0 a 100
@@ -196,7 +247,7 @@ def segment_notes(track: PitchTrack, cfg: ScoringConfig | None = None) -> list[N
             start = times[start_i]
             end = times[end_i - 1] + hop
             if end - start >= cfg.min_note_duration:
-                notes.append(Note(start, end, float(np.median(acc))))
+                notes.append(Note(float(start), float(end), float(np.median(acc))))
         start_i, acc = None, []
 
     gap_frames = max(1, int(round(cfg.max_gap / hop)))

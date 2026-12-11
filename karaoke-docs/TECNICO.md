@@ -843,6 +843,25 @@ o fingerprint mais MusicBrainz.
 
 Arquivo local entra com `license="user-provided"` e `may_fetch=True`.
 
+### 9.4 `youtube.py`
+
+Cliente HTTP da API local em Go (api-golang-music-download-youtube). Config:
+`{"api_url": "http://localhost:8090"}`, vinda de `youtube_api` nas
+configurações do app; vazio desliga busca e resolução.
+
+| Método | Papel |
+|---|---|
+| `search(q, limit)` | `GET /search?q=&max_results=min(limit, 15)` |
+| `resolve(url)` | Casa `youtube.com/watch?v=`, `youtu.be/`, `shorts/`; busca pelo id |
+| `fetch(c, staging)` | `GET /convert?youtubelink=&format=mp3` (até 600 s), depois baixa `/download/<arquivo>` para `youtube-<id>.mp3` |
+
+- Artista e título saem do título do vídeo (`Artista - Música (Lyrics)`); sem
+  ` - `, o canal vira artista (sem o sufixo ` - Topic`).
+- `license = LICENSE_UNKNOWN` e `may_fetch=True` sempre: a API não informa
+  licença e o usuário escolheu liberar tudo (PROJETO.md 5.4).
+- `NetError` e `{"error": true}` da API viram `ProviderError`, que o
+  `Downloader` mostra como aviso `YouTube: ...` sem afetar as outras fontes.
+
 ---
 
 ## 10. `ingest/` — normalização e identificação

@@ -1,8 +1,12 @@
 """Busca e download pelo nome da musica, em modo local.
 
-Fontes: Internet Archive (sem chave, so itens com licenca declarada) e
+Fontes: so o YouTube, por uma API local em Go (providers/youtube.py), desde
+11/12/2026 a pedido do usuario. Internet Archive e Jamendo continuam no
+projeto, desligados em registry.BUILTIN. Historico: Internet Archive (sem chave, so itens com licenca declarada) e
 Jamendo (com client_id do usuario). Escolha do usuario em 10/12/2026, dentro
-da decisao 5.4 do PROJETO.md (sem YouTube).
+da decisao 5.4 do PROJETO.md. Em 11/12/2026 o usuario acrescentou o YouTube,
+por uma API local em Go (providers/youtube.py), sabendo dos termos de uso e da
+perda de qualidade; so busca se o endereco da API estiver configurado.
 
 Fluxo: busca -> o usuario escolhe -> baixa para musicas/ com nome
 "Artista - Titulo" e um .source.json ao lado (fonte, licenca) -> preparo
@@ -21,7 +25,11 @@ from pathlib import Path
 from .preparer import INBOX
 from .remote import Candidate, NotPermitted, ProviderError, net, registry
 
-PROVIDER_LABEL = {"internet_archive": "Internet Archive", "jamendo": "Jamendo"}
+PROVIDER_LABEL = {"internet_archive": "Internet Archive", "jamendo": "Jamendo", "youtube": "YouTube"}
+
+# Desde 11/12/2026 o YouTube e a unica fonte de busca (registry.BUILTIN). Sem
+# endereco salvo, assume a API Go instalada na porta 8090 desta maquina.
+DEFAULT_YOUTUBE_API = "http://localhost:8090"
 
 
 def _safe(s: str) -> str:
@@ -29,13 +37,20 @@ def _safe(s: str) -> str:
 
 
 class Downloader:
-    def __init__(self, jamendo_client_id: str = "") -> None:
-        self.set_jamendo(jamendo_client_id)
+    def __init__(self, jamendo_client_id: str = "", youtube_api_url: str = "") -> None:
+        self._jamendo = jamendo_client_id or ""
+        self._youtube = youtube_api_url or ""
+        self.reg = registry(self._jamendo, self._youtube)
         self._cands: dict[str, Candidate] = {}
         self._lock = threading.Lock()
 
     def set_jamendo(self, client_id: str) -> None:
-        self.reg = registry(client_id or "")
+        self._jamendo = client_id or ""
+        self.reg = registry(self._jamendo, self._youtube)
+
+    def set_youtube(self, api_url: str) -> None:
+        self._youtube = api_url or ""
+        self.reg = registry(self._jamendo, self._youtube)
 
     def sources(self) -> list[str]:
         return [PROVIDER_LABEL.get(p.name, p.name) for p in self.reg.searchable()]

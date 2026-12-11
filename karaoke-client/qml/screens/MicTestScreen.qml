@@ -47,15 +47,19 @@ Item {
                 color: Theme.withAlpha(Theme.neonAmber, 0.12)
                 border.color: Theme.neonAmber
                 border.width: 2
-                Text {
+                Row {
                     id: warn
                     anchors.centerIn: parent
-                    text: "🎧  USE FONE DE OUVIDO"
-                    color: Theme.neonAmber
-                    font.family: Typography.text
-                    font.pixelSize: 20
-                    font.weight: Font.Black
-                    font.letterSpacing: 1
+                    spacing: Theme.s3
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "headphones"; color: Theme.neonAmber; size: 22 }
+                    Text {
+                        text: "USE FONE DE OUVIDO"
+                        color: Theme.neonAmber
+                        font.family: Typography.text
+                        font.pixelSize: 20
+                        font.weight: Font.Black
+                        font.letterSpacing: 1
+                    }
                 }
             }
         }

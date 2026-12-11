@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtMultimedia
+import QtQuick.Effects
 import "../theme"
 import "../components"
 
@@ -23,23 +24,41 @@ Item {
     onVisibleChanged: if (!visible) { preview.stop(); selectedId = -1 }
     Connections {
         target: perform
-        function onStateChanged() { if (perform.state !== "idle") { preview.stop(); root.selectedId = -1 } }
+        // so quando o karaoke vai mesmo tocar; carregar a proxima da fila em
+        // segundo plano nao corta a previa (antes comparava com "idle", estado
+        // que nao existe, e qualquer mudanca cortava)
+        function onStateChanged() { if (perform.state === "playing") { preview.stop(); root.selectedId = -1 } }
     }
 
     // ---- previa: instrumental e voz juntos (= a musica original), a partir
-    // de 30% da musica, no volume da barra. Toca no dispositivo padrao do Windows.
+    // de 30% da musica, no volume da barra. Toca no mesmo fone do karaoke
+    // (Configuracoes > Microfone > Saida); se ele nao aparecer para o Qt, no
+    // padrao do Windows.
     Item {
         id: preview
         property int songId: -1
         readonly property bool playing: inst.playbackState === MediaPlayer.PlayingState
         readonly property bool loading: songId >= 0 && !playing
-        readonly property real vol: QtAudio.convertVolume(app.previewVolume, QtAudio.LogarithmicVolumeScale, QtAudio.LinearVolumeScale)
+        // curva suave: 50% na barra = metade do volume percebido, sem o
+        // afundamento da escala logaritmica (50% virava 15% e mal se ouvia)
+        readonly property real vol: app.previewVolume * app.previewVolume
+        property string error: ""
+        readonly property var device: {
+            var want = audio.outputName
+            var outs = mediaDevices.audioOutputs
+            for (var i = 0; i < outs.length; i++)
+                if (want !== "" && (outs[i].description === want || want.indexOf(outs[i].description) === 0 || outs[i].description.indexOf(want) === 0))
+                    return outs[i]
+            return mediaDevices.defaultAudioOutput
+        }
+        MediaDevices { id: mediaDevices }
         function play(s) {
             stop()
             if (!app.previewEnabled || app.previewVolume <= 0) return
             var src = app.previewSources(s.id, s.dir)
             if (!src.inst) return
             songId = s.id
+            error = ""
             inst.source = src.inst
             voc.source = src.voc
         }
@@ -57,13 +76,15 @@ Item {
         }
         MediaPlayer {
             id: inst
-            audioOutput: AudioOutput { volume: preview.vol }
+            audioOutput: AudioOutput { volume: preview.vol; device: preview.device }
             onMediaStatusChanged: preview.tryStart()
+            onErrorOccurred: (e, msg) => { preview.error = msg || "não consegui tocar a prévia" }
         }
         MediaPlayer {
             id: voc
-            audioOutput: AudioOutput { volume: preview.vol }
+            audioOutput: AudioOutput { volume: preview.vol; device: preview.device }
             onMediaStatusChanged: preview.tryStart()
+            onErrorOccurred: (e, msg) => { preview.error = msg || "não consegui tocar a prévia" }
         }
     }
 
@@ -172,10 +193,10 @@ Item {
                 implicitWidth: 40; implicitHeight: 40; radius: 20
                 color: spk.containsMouse ? Theme.bgElevated : "transparent"
                 border.color: app.previewEnabled ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6)
-                Text {
+                Icon {
                     anchors.centerIn: parent
-                    text: app.previewEnabled && app.previewVolume > 0 ? "🔊" : "🔇"
-                    font.pixelSize: 18
+                    name: app.previewEnabled && app.previewVolume > 0 ? "volume" : "volume-off"
+                    size: 20
                     color: Theme.textPrimary
                 }
                 MouseArea {
@@ -198,17 +219,23 @@ Item {
             Item { visible: !root.web; implicitWidth: Theme.s4 }
             // blocos ou lista
             Repeater {
-                model: root.web ? [] : [{ k: "grid", t: "▦  Blocos" }, { k: "list", t: "☰  Lista" }]
+                model: root.web ? [] : [{ k: "grid", i: "grid", t: "Blocos" }, { k: "list", i: "list", t: "Lista" }]
                 delegate: Rectangle {
                     id: vb
                     required property var modelData
                     readonly property bool on: app.libraryView === modelData.k
-                    implicitWidth: vt.implicitWidth + Theme.s6
+                    implicitWidth: vrow.implicitWidth + Theme.s6
                     implicitHeight: 40
                     radius: Theme.radiusPill
                     color: on ? Theme.neonViolet : (vm.containsMouse ? Theme.bgElevated : "transparent")
                     border.color: on ? Theme.neonViolet : Theme.withAlpha(Theme.textMuted, 0.6)
-                    Text { id: vt; anchors.centerIn: parent; text: vb.modelData.t; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: Typography.body; font.weight: Font.DemiBold }
+                    Row {
+                        id: vrow
+                        anchors.centerIn: parent
+                        spacing: Theme.s2
+                        Icon { anchors.verticalCenter: parent.verticalCenter; name: vb.modelData.i; size: 16; color: Theme.textPrimary }
+                        Text { text: vb.modelData.t; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: Typography.body; font.weight: Font.DemiBold }
+                    }
                     MouseArea { id: vm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.setLibraryView(vb.modelData.k) }
                 }
             }
@@ -241,7 +268,7 @@ Item {
             wrapMode: Text.WordWrap
             text: root.web
                   ? (app.remoteBusy ? "Buscando..." : app.remoteNote)
-                    + ". Só música com licença livre (domínio público ou Creative Commons). Ao baixar, o app separa a voz, sincroniza a letra e busca a capa sozinho."
+                    + ". Busca no YouTube e baixa em MP3. Ao baixar, o app separa a voz, sincroniza a letra e busca a capa sozinho."
                   : (app.canPrepare
                      ? "Arraste arquivos de áudio para a janela para preparar."
                      : "Esta máquina não tem o ambiente do servidor: arquivos arrastados ficam em " + app.inboxDir + " até serem preparados.")
@@ -328,7 +355,7 @@ Item {
             clip: true
             readonly property int cols: Math.max(1, Math.floor(width / 330))
             cellWidth: width / cols
-            cellHeight: 360
+            cellHeight: 430
             model: app.songs
             ScrollBar.vertical: ScrollBar {}
 
@@ -352,6 +379,19 @@ Item {
                     // clicar no cartao (fora dos botoes) escolhe a musica e toca a previa
                     MouseArea { anchors.fill: parent; cursorShape: cell.s.state === "ready" ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: root.select(cell.s) }
 
+                    // forma do banner: cantos de cima arredondados como o cartao, base reta.
+                    // Fica fora do banner (mascara precisa ser irma, nao filha).
+                    Item {
+                        id: bannerMask
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                        height: 180
+                        visible: false
+                        layer.enabled: true
+                        Rectangle { anchors.fill: parent; radius: Theme.radiusLg; color: "black" }
+                        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                    height: Theme.radiusLg; color: "black" }
+                    }
+
                     ColumnLayout {
                         anchors.fill: parent
                         spacing: 0
@@ -359,39 +399,52 @@ Item {
                         // banner
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 140
-                            radius: Theme.radiusLg
-                            clip: true
+                            Layout.preferredHeight: 180
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: bannerMask
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin: 1.0
+                            }
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: Qt.hsva(root.hue(cell.s.title) / 360, 0.75, 0.55, 1) }
                                 GradientStop { position: 1; color: Qt.hsva(((root.hue(cell.s.title) + 70) % 360) / 360, 0.8, 0.25, 1) }
                             }
+                            // fundo: a propria capa em 48 px ampliada (fica desfocada) e escurecida
+                            Image {
+                                anchors.fill: parent
+                                source: cell.s.banner || ""
+                                visible: cover.visible
+                                fillMode: Image.PreserveAspectCrop
+                                sourceSize.width: 48
+                                smooth: true
+                                asynchronous: true
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: cover.visible
+                                color: Theme.withAlpha(Theme.bgDeep, 0.6)
+                            }
+                            // a capa inteira, sem cortar (capas de album sao quadradas)
                             Image {
                                 id: cover
                                 anchors.fill: parent
+                                anchors.margins: Theme.s2
                                 source: cell.s.banner || ""
                                 visible: status === Image.Ready
-                                fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 640
+                                fillMode: Image.PreserveAspectFit
+                                sourceSize.height: 360
+                                smooth: true
                                 asynchronous: true
-                                // so os cantos de cima arredondados: o cartao ja recorta
                             }
-                            Rectangle {
-                                // escurece a base para o selo e o titulo lerem sobre qualquer capa
-                                anchors.fill: parent
-                                visible: cover.visible
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: Theme.withAlpha(Theme.bgDeep, 0.0) }
-                                    GradientStop { position: 1.0; color: Theme.withAlpha(Theme.bgDeep, 0.55) }
-                                }
-                            }
-                            Text {
+                            Icon {
                                 visible: !cover.visible
                                 anchors { left: parent.left; bottom: parent.bottom; margins: Theme.s4 }
-                                text: "♫"
+                                name: "music"
                                 color: Theme.withAlpha(Theme.textPrimary, 0.5)
-                                font.pixelSize: 40
+                                size: 40
                             }
                             // previa tocando
                             Rectangle {
@@ -403,7 +456,7 @@ Item {
                                 Text {
                                     id: pvt
                                     anchors.centerIn: parent
-                                    text: preview.playing ? "♪ tocando a prévia" : "carregando a prévia..."
+                                    text: preview.error !== "" ? "prévia: " + preview.error : preview.playing ? "tocando a prévia" : "carregando a prévia..."
                                     color: Theme.neonCyan
                                     font.family: Typography.text
                                     font.pixelSize: Typography.caption
@@ -508,9 +561,21 @@ Item {
                                     text: "Pôr na fila"
                                     onClicked: whoDialog.ask(cell.s.id, cell.s.title, true)
                                 }
-                                Item { Layout.fillWidth: true; visible: cell.s.state === "ready" }
+                                NeonButton {
+                                    visible: cell.s.state === "idle" || cell.s.state === "error"
+                                    enabled: app.canPrepare
+                                    accent: cell.s.state === "error" ? Theme.neonRed : Theme.neonAmber
+                                    text: cell.s.state === "error" ? "Tentar de novo" : "Preparar"
+                                    onClicked: app.prepare(cell.s.source)
+                                }
+                            }
+                            // acoes discretas numa linha propria: nao empurram os botoes
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: Theme.s2
+                                visible: cell.s.state === "ready"
+                                spacing: Theme.s4
                                 Text {
-                                    visible: cell.s.state === "ready"
                                     text: "Letra"
                                     color: lyHover.hovered ? Theme.neonCyan : Theme.textMuted
                                     font.family: Typography.text
@@ -519,9 +584,17 @@ Item {
                                     HoverHandler { id: lyHover; cursorShape: Qt.PointingHandCursor }
                                     MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: lyricsDialog.ask(cell.s) }
                                 }
+                                Text {
+                                    text: "Renomear"
+                                    color: rnHover.hovered ? Theme.neonCyan : Theme.textMuted
+                                    font.family: Typography.text
+                                    font.pixelSize: Typography.caption
+                                    font.underline: rnHover.hovered
+                                    HoverHandler { id: rnHover; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: renameDialog.ask(cell.s) }
+                                }
                                 // remover: discreto, pede PIN
                                 Text {
-                                    visible: cell.s.state === "ready"
                                     text: "Remover"
                                     color: rmHover.hovered ? Theme.neonRed : Theme.textMuted
                                     font.family: Typography.text
@@ -530,13 +603,7 @@ Item {
                                     HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                                     MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: removeDialog.ask(cell.s.id, cell.s.title) }
                                 }
-                                NeonButton {
-                                    visible: cell.s.state === "idle" || cell.s.state === "error"
-                                    enabled: app.canPrepare
-                                    accent: cell.s.state === "error" ? Theme.neonRed : Theme.neonAmber
-                                    text: cell.s.state === "error" ? "Tentar de novo" : "Preparar"
-                                    onClicked: app.prepare(cell.s.source)
-                                }
+                                Item { Layout.fillWidth: true }
                             }
                         }
                     }
@@ -576,12 +643,12 @@ Item {
                         clip: true
                         color: Qt.hsva(root.hue(lr.s.title) / 360, 0.7, 0.45, 1)
                         Image { id: lcov; anchors.fill: parent; source: lr.s.banner || ""; visible: status === Image.Ready; fillMode: Image.PreserveAspectCrop; sourceSize.width: 120; asynchronous: true }
-                        Text { anchors.centerIn: parent; visible: !lcov.visible; text: "♫"; color: Theme.withAlpha(Theme.textPrimary, 0.5); font.pixelSize: 24 }
+                        Icon { anchors.centerIn: parent; visible: !lcov.visible; name: "music"; color: Theme.withAlpha(Theme.textPrimary, 0.5); size: 24 }
                         Rectangle {
                             anchors.fill: parent
                             visible: lr.sel && app.previewEnabled
                             color: Theme.withAlpha(Theme.bgDeep, 0.6)
-                            Text { anchors.centerIn: parent; text: preview.playing ? "♪" : "…"; color: Theme.neonCyan; font.pixelSize: 28; font.weight: Font.Black }
+                            Icon { anchors.centerIn: parent; name: preview.playing ? "volume" : "music"; color: Theme.neonCyan; size: 26; opacity: preview.playing ? 1 : 0.6 }
                         }
                     }
                     ColumnLayout {
@@ -616,6 +683,15 @@ Item {
                     }
                     Text {
                         visible: lr.s.state === "ready"
+                        text: "Renomear"
+                        color: lrn.containsMouse ? Theme.neonCyan : Theme.textMuted
+                        font.family: Typography.text
+                        font.pixelSize: Typography.caption
+                        font.underline: lrn.containsMouse
+                        MouseArea { id: lrn; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: renameDialog.ask(lr.s) }
+                    }
+                    Text {
+                        visible: lr.s.state === "ready"
                         text: "Remover"
                         color: lrm.containsMouse ? Theme.neonRed : Theme.textMuted
                         font.family: Typography.text
@@ -641,6 +717,113 @@ Item {
             color: Theme.textSecondary
             font.family: Typography.text
             font.pixelSize: 18
+        }
+    }
+
+    // ================= renomear musica: titulo, artista e PIN
+    Popup {
+        id: renameDialog
+        objectName: "renameDialog"
+        property int songId: -1
+        property string error: ""
+        function ask(s) {
+            songId = s.id; error = ""; rnPin.text = ""
+            rnTitle.text = s.title || ""; rnArtist.text = s.artist || ""
+            open(); rnTitle.forceActiveFocus(); rnTitle.selectAll()
+        }
+        function confirm() {
+            if (rnTitle.text.trim() === "") { error = "Escreva o nome da música."; rnTitle.forceActiveFocus(); return }
+            var msg = app.renameSong(songId, rnTitle.text, rnArtist.text, rnPin.text)
+            if (msg === "") close()
+            else { error = msg; rnPin.text = ""; rnPin.forceActiveFocus() }
+        }
+        anchors.centerIn: parent
+        width: 560
+        modal: true
+        focus: true
+        padding: Theme.s6
+        background: Rectangle { radius: Theme.radiusLg; color: Theme.bgSurface; border.color: Theme.neonCyan; border.width: 1 }
+        Overlay.modal: Rectangle { color: Theme.withAlpha(Theme.bgDeep, 0.75) }
+        contentItem: ColumnLayout {
+            spacing: Theme.s3
+            Text {
+                Layout.fillWidth: true
+                text: "Renomear música"
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 20
+                font.weight: Font.Bold
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "O novo nome aparece na biblioteca, na fila, no ranking e na página do celular. Precisa do PIN."
+                color: Theme.textSecondary
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            Text { text: "Nome da música"; color: Theme.textSecondary; font.family: Typography.text; font.pixelSize: Typography.caption }
+            TextField {
+                id: rnTitle
+                Layout.fillWidth: true
+                implicitHeight: 48
+                maximumLength: 120
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 18
+                onAccepted: rnArtist.forceActiveFocus()
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.bgElevated
+                    border.width: rnTitle.activeFocus ? 2 : 1
+                    border.color: rnTitle.activeFocus ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6) }
+            }
+            Text { text: "Artista (opcional)"; color: Theme.textSecondary; font.family: Typography.text; font.pixelSize: Typography.caption }
+            TextField {
+                id: rnArtist
+                Layout.fillWidth: true
+                implicitHeight: 48
+                maximumLength: 120
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 18
+                onAccepted: rnPin.forceActiveFocus()
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.bgElevated
+                    border.width: rnArtist.activeFocus ? 2 : 1
+                    border.color: rnArtist.activeFocus ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6) }
+            }
+            TextField {
+                id: rnPin
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.s2
+                implicitHeight: 48
+                placeholderText: "PIN"
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: RegularExpressionValidator { regularExpression: /[0-9]{0,8}/ }
+                color: Theme.textPrimary
+                placeholderTextColor: Theme.textMuted
+                font.family: Typography.mono
+                font.pixelSize: 22
+                horizontalAlignment: Text.AlignHCenter
+                onAccepted: renameDialog.confirm()
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.bgElevated
+                    border.width: rnPin.activeFocus ? 2 : 1
+                    border.color: rnPin.activeFocus ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6) }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: renameDialog.error !== ""
+                wrapMode: Text.WordWrap
+                text: renameDialog.error
+                color: Theme.neonRed
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Theme.s3
+                NeonButton { text: "Cancelar"; accent: Theme.textMuted; onClicked: renameDialog.close() }
+                NeonButton { text: "Renomear"; primary: true; enabled: rnPin.text.length >= 4 && rnTitle.text.trim() !== ""; onClicked: renameDialog.confirm() }
+            }
         }
     }
 

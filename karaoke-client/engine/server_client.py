@@ -98,6 +98,7 @@ class RemoteLibrary:
         # Leituras guardadas: as telas releem listas a cada aviso, e uma ida ao
         # servidor pela internet custa dezenas de ms. A vigia recarrega isto
         # fora da thread da interface quando a versao muda; escrita limpa.
+        self._stale: dict = {}                 # ultima resposta boa de cada leitura
         self._cache: dict = {}
         self._cache_lock = threading.Lock()
 
@@ -110,14 +111,24 @@ class RemoteLibrary:
             fresh[(m, args)] = self._rpc(m, *args)
         with self._cache_lock:
             self._cache = fresh
+            self._stale.update(fresh)
 
     def _cached(self, method: str, *args):
         with self._cache_lock:
             if (method, args) in self._cache:
                 return self._cache[(method, args)]
-        res = self._rpc(method, *args)
+        try:
+            res = self._rpc(method, *args)
+        except ServerError:
+            # servidor fora do ar (internet oscilando): as telas continuam com a
+            # ultima resposta boa em vez de quebrar; nada e gravado assim
+            with self._cache_lock:
+                if (method, args) in self._stale:
+                    return self._stale[(method, args)]
+            return None if method == "next_item" else []
         with self._cache_lock:
             self._cache[(method, args)] = res
+            self._stale[(method, args)] = res
         return res
 
     def _invalidate(self) -> None:
@@ -131,8 +142,13 @@ class RemoteLibrary:
             except Exception:
                 pass
 
-    def _rpc(self, method: str, *args):
-        r = self.http.post("/api/rpc", {"method": method, "args": list(args)})
+    def _rpc(self, method: str, *args, **kwargs):
+        # argumentos com nome tambem vao (a pagina do celular usa: requested_by,
+        # partner, limit). Sem isso a chamada quebrava so no modo servidor.
+        body = {"method": method, "args": list(args)}
+        if kwargs:
+            body["kwargs"] = kwargs
+        r = self.http.post("/api/rpc", body)
         if "error" in r:
             raise ValueError(r["error"])
         return r["result"]
@@ -174,6 +190,12 @@ class RemoteLibrary:
         self.changed()
         return n
 
+    def reset_ranking(self) -> int:
+        r = self.http.post("/api/ranking/reset", {})
+        self._invalidate()
+        self.changed()
+        return int(r.get("result", 0))
+
     def trash_song(self, song_id: int, inbox=None) -> Path:
         r = self.http.post("/api/trash", {"song_id": song_id})
         if "error" in r:
@@ -195,11 +217,11 @@ class RemoteLibrary:
     # ---- o resto e repasse direto ----------------------------------------------
 
     def _pass(name):  # noqa: N805 (fabrica de metodos)
-        def f(self, *args):
-            if name in RemoteLibrary.CACHED:
+        def f(self, *args, **kwargs):
+            if name in RemoteLibrary.CACHED and not kwargs:
                 return self._cached(name, *args)
-            res = self._rpc(name, *args)
-            if name in ("enqueue", "set_queue_state", "remove", "move", "save_performance"):
+            res = self._rpc(name, *args, **kwargs)
+            if name in ("enqueue", "set_queue_state", "remove", "move", "save_performance", "rename_song"):
                 self._invalidate()
                 self.changed()
             return res
@@ -219,9 +241,10 @@ class RemoteLibrary:
     next_item = _pass("next_item")
     my_queue = _pass("my_queue")
     singer_id = _pass("singer_id")
+    rename_song = _pass("rename_song")
 
-    def ranking(self, song_id=None, session_only: bool = False, *a):
-        return self._rpc("ranking", song_id, session_only, *a)
+    def ranking(self, song_id=None, session_only: bool = False, *a, **kw):
+        return self._rpc("ranking", song_id, session_only, *a, **kw)
 
     def rank_of(self, singer: str, session_only: bool = True) -> tuple[int, int]:
         r = self._rpc("rank_of", singer, session_only)
@@ -261,6 +284,9 @@ class RemoteDownloader:
 
     def set_jamendo(self, client_id: str) -> None:
         pass        # a chave vale no servidor (configuracoes do app no desktop)
+
+    def set_youtube(self, api_url: str) -> None:
+        pass        # idem: o endereco da API do YouTube vale no servidor
 
     def search(self, q: str):
         r = self.http.post("/api/search", {"q": q}, timeout=90)
@@ -370,8 +396,11 @@ class ServerClient:
     def fetch(self, key: str) -> None:
         self.http.post("/api/fetch", {"key": key})
 
-    def upload(self, file: Path) -> None:
-        self.http.upload("/api/upload", file)
+    def upload(self, file: Path) -> str:
+        """Envia o audio; devolve onde o servidor guardou (para nao apagar o
+        mesmo arquivo quando app e servidor dividem a pasta musicas/)."""
+        r = self.http.upload("/api/upload", file)
+        return str((r or {}).get("result", ""))
 
     def refresh_covers(self) -> None:
         self.http.post("/api/covers", {})

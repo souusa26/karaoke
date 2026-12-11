@@ -28,7 +28,7 @@ from scipy.signal import resample_poly
 
 from . import paths  # noqa: F401
 import yin
-from scoring import Note, PitchTrack
+from scoring import Note, PitchTrack, drop_weak_voice, segment_notes
 
 
 @dataclass
@@ -115,8 +115,10 @@ def load(path: Path, samplerate: int) -> SongPackage:
 
     ref = np.load(path / "reference.npz")
     track = PitchTrack(float(ref["hop"]), ref["midi"], ref["rms"])
-    notes = [Note(**n) for n in json.loads((path / "notes.json").read_text(encoding="utf-8"))]
-    notes.sort(key=lambda n: n.start)
+    # instrumento vazado na trilha de voz nao vira nota (scoring.drop_weak_voice);
+    # as notas sao refeitas da referencia limpa, o que vale tambem para pacotes antigos
+    track = drop_weak_voice(track)
+    notes = segment_notes(track)
 
     meta = {}
     if (path / "meta.json").exists():

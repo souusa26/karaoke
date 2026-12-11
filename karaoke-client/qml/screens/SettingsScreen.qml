@@ -199,19 +199,123 @@ Item {
                         font.pixelSize: Typography.caption
                     }
                 }
-                Panel {
-                    title: "Ainda não disponível"
+                ColumnLayout {
                     Layout.preferredWidth: 520
                     Layout.alignment: Qt.AlignTop
-                    Text {
+                    spacing: Theme.s5
+                    Panel {
+                        title: "Sua voz na caixa"
+                        subtitle: "O microfone sai na caixa ou no fone junto com a música, com eco e afinador. Muda na hora, até no meio da música. A nota sempre usa a voz sem efeito."
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        text: "• Monitoramento da própria voz no fone: o app não devolve o microfone para o fone. Use o monitoramento do próprio headset (o Astro A50 tem).\n"
-                            + "• Transposição e andamento: exigem reprocessar o instrumental, trabalho do servidor."
-                        color: Theme.textSecondary
-                        font.family: Typography.text
-                        font.pixelSize: Typography.body
-                        lineHeight: 1.3
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Retorno do microfone"; Layout.fillWidth: true }
+                            NeonButton {
+                                text: perform.monitorOn ? "Ligado" : "Desligado"
+                                active: perform.monitorOn
+                                accent: Theme.neonCyan
+                                onClicked: perform.setMonitorOn(!perform.monitorOn)
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Volume do microfone (quanto você se ouve)"; Layout.fillWidth: true }
+                            Value { text: perform.monitorOn ? Math.round(monVol.value * 100) + "%" : "desligado" }
+                        }
+                        NeonSlider {
+                            id: monVol
+                            Layout.fillWidth: true
+                            accent: Theme.neonCyan
+                            from: 0; to: 2; stepSize: 0.05
+                            value: perform.monitorVolume
+                            // mexer na barra com o retorno desligado ja liga
+                            onMoved: { if (!perform.monitorOn) perform.setMonitorOn(true); perform.setMonitorVolume(value) }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "100% é o normal; até 200% para se ouvir mais alto."
+                            color: Theme.textMuted
+                            font.family: Typography.text
+                            font.pixelSize: Typography.caption
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Reforço automático (microfone baixo)"; Layout.fillWidth: true }
+                            NeonButton {
+                                text: perform.boostOn ? "Ligado" : "Desligado"
+                                active: perform.boostOn
+                                enabled: perform.monitorOn
+                                accent: Theme.neonCyan
+                                onClicked: perform.setBoostOn(!perform.boostOn)
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Eco de estúdio"; Layout.fillWidth: true }
+                            Value { text: echoS.value <= 0 ? "sem eco" : Math.round(echoS.value * 100) + "%" }
+                        }
+                        NeonSlider {
+                            id: echoS
+                            Layout.fillWidth: true
+                            enabled: perform.monitorOn
+                            accent: Theme.neonViolet
+                            from: 0; to: 1; stepSize: 0.05
+                            value: perform.echoAmount
+                            onMoved: perform.setEchoAmount(value)
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Afinador automático (auto tune)"; Layout.fillWidth: true }
+                            Value { text: tuneS.value <= 0 ? "desligado" : Math.round(tuneS.value * 100) + "%" }
+                        }
+                        NeonSlider {
+                            id: tuneS
+                            Layout.fillWidth: true
+                            enabled: perform.monitorOn
+                            accent: Theme.neonAmber
+                            from: 0; to: 1; stepSize: 0.05
+                            value: perform.tuneAmount
+                            onMoved: perform.setTuneAmount(value)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            readonly property bool measured: perform.monitorLatencyMs > 0
+                            readonly property real ms: (measured ? perform.monitorLatencyMs : audio.inputLatencyMs + audio.outputLatencyMs + 10) + (perform.tuneAmount > 0 ? 10 : 0)
+                            text: "Atraso do retorno: cerca de " + Math.round(ms) + " ms" + (measured ? " (medido na última música)" : " (estimado)") + ". "
+                                  + (ms > 25 ? "Acima de 25 ms a própria voz soa atrasada; se incomodar, use o retorno do próprio headset (o Astro A50 tem) e desligue este."
+                                             : "Até uns 25 ms a voz soa junto com a música.")
+                                  + " Use fone de ouvido: em caixa de som o microfone capta o retorno e dá microfonia."
+                            color: ms > 25 ? Theme.neonAmber : Theme.textMuted
+                            font.family: Typography.text
+                            font.pixelSize: Typography.caption
+                        }
+                    }
+                    Panel {
+                        title: "Dificuldade da nota"
+                        subtitle: "Vale a partir da próxima música. Muito difícil é a régua original; nos outros níveis a afinação e o ritmo têm mais folga e fica mais fácil pontuar."
+                        Layout.fillWidth: true
+                        RowLayout {
+                            spacing: Theme.s2
+                            Repeater {
+                                model: perform.difficultyOptions
+                                NeonButton {
+                                    required property var modelData
+                                    text: modelData.label
+                                    primary: perform.difficultyLevel === modelData.key
+                                    accent: Theme.neonMagenta
+                                    onClicked: perform.setDifficulty(modelData.key)
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "O nível fica gravado em cada nota e aparece no fim da música e no ranking. Transposição e andamento ainda não existem."
+                            color: Theme.textMuted
+                            font.family: Typography.text
+                            font.pixelSize: Typography.caption
+                        }
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -344,12 +448,28 @@ Item {
                         }
                     }
                     Panel {
-                        title: "Fontes para baixar música"
-                        subtitle: "Só música com licença livre. Internet Archive funciona sem cadastro. Jamendo precisa de um client_id gratuito, criado por você em devportal.jamendo.com."
+                        title: "Busca pelo celular (QR code)"
+                        subtitle: "Convidados buscam no YouTube e baixam direto, sem pedir. Até 3 músicas por pessoa e 2 baixando ao mesmo tempo. Cada busca gasta parte da cota diária da chave do YouTube."
                         Layout.preferredWidth: 520
-                        Label { text: "client_id do Jamendo" }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Convidados podem baixar"; Layout.fillWidth: true }
+                            NeonButton {
+                                text: app.guestDownloads ? "Ligado" : "Desligado"
+                                active: app.guestDownloads
+                                accent: Theme.neonCyan
+                                onClicked: app.setGuestDownloads(!app.guestDownloads)
+                            }
+                        }
+                    }
+                    Panel {
+                        title: "Fontes para baixar música"
+                        subtitle: "A busca na internet usa só o YouTube, pela API local em Go (padrão: http://localhost:8090). Os vídeos não têm licença verificada e o áudio é MP3 comprimido."
+                        Layout.preferredWidth: 520
+                        Label { text: "client_id do Jamendo"; visible: false }   // Jamendo desligado em 11/12/2026
                         TextField {
                             id: jamField
+                            visible: false
                             Layout.fillWidth: true
                             implicitHeight: 40
                             text: app.jamendoId
@@ -364,6 +484,25 @@ Item {
                                 color: Theme.bgElevated
                                 border.width: jamField.activeFocus ? 2 : 1
                                 border.color: jamField.activeFocus ? Theme.neonMagenta : Theme.withAlpha(Theme.textMuted, 0.6)
+                            }
+                        }
+                        Label { text: "Endereço da API do YouTube" }
+                        TextField {
+                            id: ytField
+                            Layout.fillWidth: true
+                            implicitHeight: 40
+                            text: app.youtubeApi
+                            placeholderText: "http://localhost:8090"
+                            color: Theme.textPrimary
+                            placeholderTextColor: Theme.textMuted
+                            font.family: Typography.mono
+                            font.pixelSize: Typography.monoSize
+                            onEditingFinished: app.setYoutubeApi(text)
+                            background: Rectangle {
+                                radius: Theme.radiusMd
+                                color: Theme.bgElevated
+                                border.width: ytField.activeFocus ? 2 : 1
+                                border.color: ytField.activeFocus ? Theme.neonMagenta : Theme.withAlpha(Theme.textMuted, 0.6)
                             }
                         }
                         Text {

@@ -6,6 +6,7 @@ Uso: python test_client.py
 from __future__ import annotations
 
 import queue
+import json
 import os
 import sys
 import time
@@ -250,6 +251,50 @@ def local_checks() -> None:
     check("ranking com codigo errado recusado", call("/api/ranking?s=ERRADO")[0] == 403)
     code, _r = call("/api/photo", {"s": tok, "name": "Duda", "data": ""})
     check("convidado remove a propria foto", code == 200 and photos.path("Duda") is None)
+    # busca e download pelo celular: so bibliotecas abertas, sem aprovacao, com limites
+    from engine.open_library import GuestFetcher, OpenDownloader, PER_GUEST
+    check("celular busca so no YouTube", [pv.name for pv in OpenDownloader("", "http://localhost:8090").reg.searchable()] == ["youtube"])
+    check("celular sem endereco da API nao busca", OpenDownloader("").reg.searchable() == [])
+
+    class _FakeDL:
+        def __init__(self):
+            self.c = {f"ia:{i}": type("C", (), {"title": f"Faixa {i}", "artist": "Domínio"})() for i in range(6)}
+        def sources(self): return ["Internet Archive"]
+        def search(self, q):
+            return [{"key": k, "title": c.title, "artist": c.artist, "duration": 120, "license": "domínio público",
+                     "source": "Internet Archive", "format": "MP3", "allowed": True} for k, c in self.c.items()], []
+        def candidate(self, k): return self.c.get(k)
+        def download(self, k):
+            time.sleep(0.05)
+            return Path(f"{k.replace(':', '_')}.mp3"), "Domínio", self.c[k].title
+    delivered = []
+    gs.fetcher = GuestFetcher(_FakeDL(), delivered.append, is_ready=lambda stem: stem == "ia_1")
+    check("busca na internet com codigo errado recusada", call("/api/find?s=ERRADO&q=xx")[0] == 403)
+    code, f = call(f"/api/find?s={tok}&q=faixa")
+    check("convidado busca em biblioteca aberta", code == 200 and len(f["results"]) == 6 and f["sources"] == ["Internet Archive"])
+    check("baixar sem nome recusado", call("/api/fetch", {"s": tok, "key": "ia:0", "name": ""})[0] == 400)
+    code, j = call("/api/fetch", {"s": tok, "key": "ia:0", "name": "Duda"})
+    for _ in range(50):
+        if delivered:
+            break
+        time.sleep(0.05)
+    time.sleep(0.1)
+    code2, jobs = call(f"/api/fetches?s={tok}&name=duda")
+    check("convidado baixa direto e a musica vai para o preparo",
+          code == 200 and len(delivered) == 1 and jobs and jobs[0]["state"] == "preparing", f"{jobs}")
+    call("/api/fetch", {"s": tok, "key": "ia:0", "name": "Eva"})
+    check("mesma musica pedida duas vezes baixa uma so", len(delivered) == 1)
+    for i in (1, 2):
+        call("/api/fetch", {"s": tok, "key": f"ia:{i}", "name": "Duda"})
+        time.sleep(0.15)
+    _st = {j["key"]: j["state"] for j in call(f"/api/fetches?s={tok}&name=duda")[1]}
+    check("download vira 'pronta' quando a musica entra na lista", _st.get("ia:1") == "ready" and _st.get("ia:0") == "preparing", f"{_st}")
+    code, r = call("/api/fetch", {"s": tok, "key": "ia:3", "name": "duda"})
+    check(f"limite de {PER_GUEST} por pessoa", code == 400 and "limite" in r, r[:80])
+    gs.fetcher.enabled = False
+    code, r = call("/api/fetch", {"s": tok, "key": "ia:4", "name": "Gil"})
+    check("anfitriao desliga os downloads pelo celular", code == 400 and "desligou" in r)
+    gs.fetcher = None
     code, page = 200, urllib.request.urlopen(base + "/?s=" + tok, timeout=5).read()
     check("pagina leve", len(page) < 30_000, f"{len(page)} bytes, sem dependencia externa")
     gs.stop()
@@ -375,6 +420,54 @@ def media_checks() -> None:
                   pend == ["Luiz Gonzaga - Xamego (2).mp3", "Luiz Gonzaga - Xamego.mp3"], str(pend))
         finally:
             downloader.INBOX = old_inbox
+
+    # -- youtube pela API Go: busca, download com origem, erro vira aviso
+    from providers import youtube as yt
+    from providers import net as pnet
+    yt_resp: dict = {}
+
+    def yt_json(url, params=None, **kw):
+        r = yt_resp[url.rsplit("/", 1)[-1]]
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def yt_download(url, dest, timeout=600):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"ID3")
+        return dest
+
+    real_yt = pnet.get_json, pnet.download
+    pnet.get_json, pnet.download = yt_json, yt_download
+    with tempfile.TemporaryDirectory() as td:
+        old_inbox = downloader.INBOX
+        downloader.INBOX = Path(td)
+        try:
+            dl = downloader.Downloader()
+            check("youtube fora das fontes sem endereco da API", "YouTube" not in dl.sources(), str(dl.sources()))
+            dl.set_youtube("http://localhost:8090")
+            check("youtube entra nas fontes com o endereco", "YouTube" in dl.sources(), str(dl.sources()))
+            dl.reg._providers = {"youtube": dl.reg.get("youtube"), "internet_archive": Fonte("internet_archive")}
+            yt_resp["search"] = {"error": False, "results": [
+                {"id": "Ym2TACMyQ_Y", "channel": "Love Lyrice", "title": "Imagine Dragons - Believer (Lyrics)",
+                 "full_link": "https://youtube.com/watch?v=Ym2TACMyQ_Y", "duracao": "00:03:25"}]}
+            yt_resp["convert"] = {"error": False, "file": "/download/Believer.mp3"}
+            res, errs = dl.search("believer")
+            ytr = [r for r in res if r["source"] == "YouTube"]
+            check("busca no youtube junto com as outras fontes",
+                  len(ytr) == 1 and ytr[0]["allowed"] and not errs, f"{len(res)} {errs}")
+            path, _, _ = dl.download(ytr[0]["key"])
+            info = preparer.source_info(path)
+            check("mp3 do youtube vai para musicas/ com origem e licenca",
+                  path.name == "Imagine Dragons - Believer.mp3" and info.get("provider") == "youtube"
+                  and info.get("license") == yt.LICENSE_UNKNOWN, f"{path.name} {info}")
+            yt_resp["search"] = pnet.NetError("conexao recusada")
+            res, errs = dl.search("believer")
+            check("youtube fora do ar vira aviso e a outra fonte responde",
+                  len(res) == 2 and len(errs) == 1 and errs[0].startswith("YouTube:"), f"{len(res)} {errs}")
+        finally:
+            downloader.INBOX = old_inbox
+            pnet.get_json, pnet.download = real_yt
     _ = _json
 
 
@@ -422,6 +515,20 @@ def pin_trash_checks() -> None:
             lib = libmod.Library(td / "k.db", roots=[td / "pacotes"])
             lib.scan()
             sid = lib.songs()[0]["id"]
+            r = lib.rename_song(sid, "  Nome   Novo ", "Banda X")
+            meta = json.loads((pkg / "meta.json").read_text(encoding="utf-8"))
+            check("renomear grava no banco e no pacote",
+                  r["title"] == "Nome Novo" and lib.song(sid)["title"] == "Nome Novo"
+                  and lib.song(sid)["artist"] == "Banda X" and meta["title"] == "Nome Novo"
+                  and meta.get("name_locked") is True and meta["source"] == "teste.mp3", f"{meta}")
+            lib.scan()
+            check("nome novo continua depois de atualizar a biblioteca",
+                  [x["title"] for x in lib.songs()] == ["Nome Novo"])
+            try:
+                lib.rename_song(sid, "   ")
+                check("nome vazio recusado", False)
+            except ValueError:
+                check("nome vazio recusado", True)
             lib.enqueue("Ana", sid)
             dest = lib.trash_song(sid, inbox)
             check("removida sai da lista e da fila", lib.songs() == [] and lib.queue() == [])
@@ -438,6 +545,17 @@ def qml_checks() -> None:
     """Carrega a interface inteira sem janela e falha em qualquer aviso de QML."""
     import subprocess
     print("\ninterface")
+    # regra do projeto: nada de emoji nem simbolo de fonte como icone; so vetor
+    # (components/Icon.qml no app, SVG embutido nas paginas). O sustenido das
+    # notas (Do#) e escrita musical, nao icone.
+    import re as _re
+    emoji = _re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u2190-\u21FF"
+                        "\u2300-\u23FF\u25A0-\u25FF\u266A\u266B]")
+    here = Path(__file__).resolve().parent
+    files = [*here.glob("qml/**/*.qml"), *here.glob("web/*.html"), here.parent / "Tutorial instalação fora da rede.html"]
+    found = [f"{f.name}:{i}" for f in files if f.exists()
+             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if emoji.search(line.replace("\u266f", ""))]
+    check("nenhum emoji como icone (so vetores)", not found, ", ".join(found[:6]))
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     code = (
         "import sys, tempfile; sys.argv=['main.py','--no-guests','--offline','--server','','--db',tempfile.mktemp(),"
@@ -453,9 +571,173 @@ def qml_checks() -> None:
           noise[0][:120] if noise else "7 telas")
 
 
+def voice_checks() -> None:
+    """Retorno do microfone, eco, afinador e niveis de dificuldade (11/12/2026)."""
+    print("\n== voz no fone e dificuldade ==")
+    import time as _t
+    from engine.voicefx import VoiceFX, VoiceParams
+    sr, hop = 48000, 480
+    t = np.arange(sr * 2) / sr
+    f_in = 440.0 * 2 ** (0.4 / 12)                       # 40 cents acima do La
+    x = (0.3 * np.sin(2 * np.pi * f_in * t)).astype(np.float32)
+    fx = VoiceFX(VoiceParams(monitor=True, volume=1.0, echo=0.0, tune=1.0, boost=False), sr, hop)
+    fx.midi = 69.4
+    t0 = _t.perf_counter()
+    out = np.concatenate([fx.process(x[i:i + hop]) for i in range(0, len(x), hop)])
+    per_block_ms = (_t.perf_counter() - t0) * 1000 / (len(x) // hop)
+    seg = out[sr // 2:]                                  # passagens por zero: frequencia media
+    z = np.where(np.diff(np.signbit(seg)))[0]
+    f_out = (len(z) - 1) / 2 / ((z[-1] - z[0]) / sr)
+    cents = 1200 * np.log2(f_out / 440.0)
+    check("afinador leva a voz para o semitom mais proximo", abs(cents) < 10,
+          f"entrada +40 cents -> saida {cents:+.1f} cents")
+    check("efeitos cabem no tempo do audio", per_block_ms < 2.0, f"{per_block_ms:.2f} ms por bloco de 10 ms")
+    fx2 = VoiceFX(VoiceParams(monitor=True, volume=1.0, echo=0.6, tune=0.0, boost=False), sr, hop)
+    burst = np.zeros(sr, np.float32); burst[:hop] = 0.5
+    y = np.concatenate([fx2.process(burst[i:i + hop]) for i in range(0, sr, hop)])
+    tail = float(np.sqrt(np.mean(y[int(0.2 * sr):int(0.5 * sr)] ** 2)))
+    check("eco deixa cauda depois da voz parar", tail > 1e-3, f"rms da cauda {tail:.4f}")
+    fx3 = VoiceFX(VoiceParams(monitor=True, volume=1.0, echo=0.0, tune=0.0, boost=False), sr, hop)
+    check("sem eco e sem afinador o retorno e a voz como entrou",
+          np.allclose(fx3.process(x[:hop]), x[:hop], atol=1e-6))
+    # microfone baixo (medido no mic USB do usuario: voz ~-40 dB) e silencio com chiado
+    fx4 = VoiceFX(VoiceParams(monitor=True, volume=1.0, echo=0.0, tune=0.0, boost=True), sr, hop)
+    quiet = (0.014 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    hiss = (np.random.default_rng(1).normal(0, 0.0003, sr)).astype(np.float32)
+    z = np.concatenate([quiet, hiss])
+    y4 = np.concatenate([fx4.process(z[i:i + hop]) for i in range(0, len(z), hop)])
+    db = lambda a: 20 * np.log10(np.sqrt(np.mean(a ** 2)) + 1e-12)
+    check("reforco leva a voz baixa ao nivel da musica", -22 < db(y4[sr:2 * sr]) < -14,
+          f"voz {db(quiet):.0f} dB -> {db(y4[sr:2 * sr]):.0f} dB")
+    check("reforco nao transforma silencio em chiado", db(y4[2 * sr + sr // 2:]) < -60,
+          f"chiado {db(hiss):.0f} dB -> {db(y4[2 * sr + sr // 2:]):.0f} dB")
+
+    from scoring import PitchTrack, config_for, score_performance, segment_notes
+    rng = np.random.default_rng(3)
+    ref_m = np.full(1200, np.nan)
+    for k in range(10):
+        ref_m[k * 120: k * 120 + 90] = 60 + (k % 5)
+    ref = PitchTrack(0.01, ref_m, np.where(np.isnan(ref_m), 0.0, 0.1))
+    sung = ref_m + rng.normal(0.9, 0.5, len(ref_m))          # quase um semitom fora
+    sung[rng.random(len(sung)) < 0.15] = np.nan
+    user = PitchTrack(0.01, sung, np.where(np.isnan(sung), 0.0, 0.1))
+    tot = {}
+    for lvl in ("muito_dificil", "dificil", "medio", "facil"):
+        cfg = config_for(lvl)
+        tot[lvl] = score_performance(segment_notes(ref, cfg), ref, user, cfg).total
+    vals = list(tot.values())
+    check("mesmo canto pontua mais nos niveis mais faceis", all(a < b for a, b in zip(vals, vals[1:])),
+          " < ".join(f"{k} {v:.0f}" for k, v in tot.items()))
+    check("muito dificil e a regua original",
+          score_performance(segment_notes(ref), ref, user).total == tot["muito_dificil"])
+
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        from engine.library import Library
+        lib = Library(Path(td) / "k.db")
+        sid = lib.db.run("INSERT INTO songs(title, artist, created_at, updated_at) VALUES('T','A',?,?)",
+                         _t.time(), _t.time()).lastrowid
+        lib.save_performance(sid, "Ana", {"total": 80.0, "bleed": 0.1, "version": 1, "difficulty": "facil"})
+        lib.save_performance(sid, "Bia", {"total": 70.0, "bleed": 0.1, "version": 1})
+        rk = {r["name"]: r["difficulty"] for r in lib.ranking()}
+        check("nivel gravado na nota e mostrado no ranking", rk == {"Ana": "facil", "Bia": "muito_dificil"}, f"{rk}")
+        n = lib.reset_ranking()
+        left = lib.db.one("SELECT COUNT(*) c FROM performances")["c"]
+        check("zerar ranking esvazia o ranking e guarda as notas", n == 2 and lib.ranking() == [] and left == 2,
+              f"{n} notas tiradas, {left} no banco")
+        lib.db.conn.close()
+
+
+def display_checks() -> None:
+    """Linha da voz na tela, referencia sem instrumento vazado e PIN do ranking."""
+    print("\n== tela, referencia e PIN do ranking ==")
+    import math as _m
+    from engine.smooth import PitchSmoother
+    rng = np.random.default_rng(5)
+    raw = 60 + rng.normal(0, 0.35, 300)                  # voz parada, detector tremendo
+    raw[rng.random(300) < 0.05] = np.nan                 # falhas de um quadro
+    raw[50] = 72.0; raw[120] = 48.0                       # pulos de oitava isolados
+    raw[200:] += 4                                        # troca real de nota
+    sm = PitchSmoother()
+    out = np.array([sm.feed(float(v)) for v in raw])
+    seg = out[20:190]
+    check("linha na tela tremendo bem menos que o detector",
+          np.nanstd(seg) < 0.5 * np.nanstd(raw[20:190][np.abs(raw[20:190] - 60) < 3]),
+          f"desvio {np.nanstd(raw[20:190][np.abs(raw[20:190] - 60) < 3]):.2f} -> {np.nanstd(seg):.2f} semitons")
+    check("pulo de oitava isolado nao aparece", np.nanmax(np.abs(seg - 60)) < 1.5)
+    check("troca real de nota aparece em ate 50 ms", abs(out[205] - 64) < 0.6, f"{out[205]:.2f}")
+
+    from scoring import PitchTrack, drop_weak_voice
+    midi = np.full(1000, 62.0)
+    rms = np.full(1000, 0.1)
+    rms[600:800] = 0.0005                                 # voz 46 dB abaixo: instrumento vazado
+    clean = drop_weak_voice(PitchTrack(0.01, midi, rms))
+    from scoring import segment_notes
+    nn = segment_notes(clean)
+    check("notas em numero comum (a tela nao desenha np.float64)",
+          nn and all(type(v) is float for n in nn for v in (n.start, n.end, n.midi)),
+          f"{len(nn)} notas")
+    check("trecho com a voz quase muda sai da referencia",
+          np.isnan(clean.midi[600:800]).all() and not np.isnan(clean.midi[:600]).any())
+
+    import engine.pin as pinmod
+    from engine.pin import PinGuard
+    saved_default = pinmod.DEFAULT_FILE
+    pinmod.DEFAULT_FILE = Path("nao-existe-pin.json")      # sem o PIN desta maquina
+    class _S:
+        d = {}
+        def last(self, k, dflt=None): return self.d.get(k, dflt)
+        def set_last(self, **kv): self.d.update(kv)
+    g = PinGuard(_S())
+    g.change("", "5555")
+    check("zerar ranking recusa PIN errado", g.check("1234")[0] is False and g.check("5555")[0] is True)
+    pinmod.DEFAULT_FILE = saved_default
+
+    # modo servidor: a pagina do celular chama a biblioteca com argumentos com
+    # nome (requested_by, partner, limit); eles precisam chegar ao servidor
+    from engine.server_client import RemoteLibrary
+    class _H:
+        base = "http://teste"
+        sent: list = []
+        def post(self, path, body, timeout=60):
+            self.sent.append(body); return {"result": {"position": 1} if body["method"] == "enqueue" else []}
+        def get(self, *a, **k): return {}
+    h = _H(); rl = RemoteLibrary(h)
+    rl.enqueue("Duda", 3, requested_by="convidado", partner="Eva")
+    rl.ranking(session_only=True, limit=30)
+    check("modo servidor repassa argumentos com nome (fila e ranking do celular)",
+          h.sent[0].get("kwargs") == {"requested_by": "convidado", "partner": "Eva"}
+          and h.sent[1].get("kwargs") == {"limit": 30}, str(h.sent))
+    rl.rename_song(3, "Novo", "Art")
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "karaoke-server"))
+    import api as _api
+    check("renomear passa pelo servidor (liberado no RPC)",
+          h.sent[2]["method"] == "rename_song" and h.sent[2]["args"] == [3, "Novo", "Art"]
+          and "rename_song" in _api.RPC, str(h.sent[2]))
+
+
 def lyric_checks() -> None:
     """Letra completa (11/12/2026): o que aparece na tela e o que falta."""
     print("\n== letra completa ==")
+    # escolha da letra no LRCLIB, sem rede: so aceita titulo que bate e duracao parecida
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "karaoke-slice"))
+    import lyrics as _ly
+    _orig = _ly._http_json
+    _fake = [{"id": 1, "artistName": "MC Fulano", "trackName": "Tom de Pele", "duration": 180.0, "syncedLyrics": "[00:01.00] x"},
+             {"id": 2, "artistName": "Veigh", "trackName": "Novo Balanço", "duration": 140.0, "syncedLyrics": "[00:01.00] y"},
+             {"id": 3, "artistName": "Joao Gomes", "trackName": "Dengo (Ao Vivo)", "duration": 200.0, "syncedLyrics": "[00:01.00] z"}]
+    _ly._http_json = lambda url: _fake
+    try:
+        check("letra de outra musica com nome parecido e recusada",
+              _ly.search_lrclib(None, None, _ly.guess_query("Teste Remoto - Tom de Teste.wav"), 25.0, False) is None)
+        h = _ly.search_lrclib(None, None, _ly.guess_query("1. VEIGH - NOVO BALANÇO (Dos Prédios Deluxe).mp3"), 141.0, False)
+        check("letra certa continua aceita", h and h["id"] == 2)
+        h = _ly.search_lrclib(None, None, _ly.guess_query("Joao Gomes - Dengo (Ao Vivo).mp3"), 330.0, True)
+        check("titulo certo com duracao muito diferente e recusado", h is None)
+    finally:
+        _ly._http_json = _orig
+
     from bridges.perform_bridge import display_lines
     w = lambda t, e, x: {"t": t, "e": e, "w": x}
     lines = [
@@ -542,6 +824,8 @@ def main() -> int:
     media_checks()
     pin_trash_checks()
     lyric_checks()
+    voice_checks()
+    display_checks()
     qml_checks()
 
     print(f"\n{'TUDO OK' if not FAILS else str(len(FAILS)) + ' falha(s): ' + ', '.join(FAILS)}")

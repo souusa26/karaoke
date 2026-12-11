@@ -54,7 +54,8 @@ PACKAGE_FILES = ["instrumental.wav", "vocals.wav", "reference.npz", "notes.json"
 
 RPC = {"songs", "song", "singers", "suggest_singers", "save_performance", "best_before",
        "ranking", "rank_of", "songs_with_runs", "new_session", "queue", "enqueue",
-       "set_queue_state", "remove", "move", "next_item", "my_queue", "singer_id", "scan"}
+       "set_queue_state", "remove", "move", "next_item", "my_queue", "singer_id", "scan",
+       "rename_song"}
 
 log = logging.getLogger("karaoke.api")
 
@@ -74,12 +75,12 @@ def _jsonable(x):
 
 
 class Server:
-    def __init__(self, jamendo: str = "", db: Path | None = None) -> None:
+    def __init__(self, jamendo: str = "", db: Path | None = None, youtube: str = "") -> None:
         self.lib = Library(db) if db else Library()
         self.version = 0
         self.lib.listeners.append(self._bump)
         self.prep = prepmod.Preparer(on_change=self._on_prep)
-        self.dl = Downloader(jamendo)
+        self.dl = Downloader(jamendo, youtube)
         self._fetches: dict[str, dict] = {}        # chave da busca -> estado
         self._banner_lock = threading.Lock()
         self.started = time.time()
@@ -188,14 +189,20 @@ def build_app(srv: Server) -> web.Application:
     async def rpc(req):
         body = await req.json()
         name, args = body.get("method"), body.get("args", [])
+        kwargs = body.get("kwargs") or {}
         if name not in RPC:
             raise web.HTTPForbidden(text=f"método {name} não permitido")
         loop = asyncio.get_running_loop()
         try:
-            res = await loop.run_in_executor(None, lambda: getattr(srv.lib, name)(*args))
-        except ValueError as e:
+            res = await loop.run_in_executor(None, lambda: getattr(srv.lib, name)(*args, **kwargs))
+        except (ValueError, TypeError) as e:
             return ok({"error": str(e), "type": "ValueError"})
         return ok({"result": res})
+
+    @routes.post("/api/ranking/reset")
+    async def ranking_reset(req):
+        # o PIN e conferido no app antes de chamar (mesmo caminho do /api/trash)
+        return ok({"result": srv.lib.reset_ranking()})
 
     @routes.post("/api/trash")
     async def trash(req):
@@ -320,6 +327,8 @@ def main() -> int:
                     help="endereco para escutar (padrao: 127.0.0.1 e o IP do Tailscale)")
     ap.add_argument("--jamendo", default=None,
                     help="client_id do Jamendo (padrao: o salvo nas configuracoes do cliente)")
+    ap.add_argument("--youtube", default=None,
+                    help="endereco da API do YouTube (padrao: o salvo nas configuracoes do cliente)")
     args = ap.parse_args()
 
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -340,7 +349,10 @@ def main() -> int:
     if args.jamendo is None:
         from engine.settings_store import SettingsStore
         args.jamendo = SettingsStore().last("jamendo", "") or ""
-    srv = Server(args.jamendo, args.db)
+    if args.youtube is None:
+        from engine.settings_store import SettingsStore
+        args.youtube = SettingsStore().last("youtube_api", None) or "http://localhost:8090"
+    srv = Server(args.jamendo, args.db, args.youtube)
     srv.lib.scan()
     threading.Thread(target=srv.banner_pass, daemon=True).start()
     log.info("servidor no ar em %s, porta %d, %d músicas", ", ".join(hosts), args.port,

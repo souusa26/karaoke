@@ -175,6 +175,11 @@ class Database:
             self.conn.execute("ALTER TABLE session_queue ADD COLUMN partner_id INTEGER "
                               "REFERENCES singers(id) ON DELETE SET NULL")
             self.conn.commit()
+        pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(performances)")}
+        if "difficulty" not in pcols:   # 11/12/2026: niveis de dificuldade; antes so havia o original
+            self.conn.execute("ALTER TABLE performances ADD COLUMN difficulty TEXT "
+                              "NOT NULL DEFAULT 'muito_dificil'")
+            self.conn.commit()
         cur = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'")
         row = cur.fetchone()
         if row is None:
@@ -306,6 +311,9 @@ class Database:
             breakdown.get("time_offset"), transpose, breakdown.get("version", 0),
             contour_path, bleed, rejected, reason,
         )
+        if breakdown.get("difficulty"):
+            self.run("UPDATE performances SET difficulty=? WHERE id=?",
+                     str(breakdown["difficulty"]), int(cur.lastrowid))
         return int(cur.lastrowid)
 
     def ranking(self, song_id: int | None = None, limit: int = 20) -> list[sqlite3.Row]:
