@@ -14,6 +14,36 @@ O que ele faz:
 - **Fila pelo celular.** Os convidados leem um QR, escolhem a música, entram na
   fila, tiram uma foto opcional e veem o ranking.
 
+## Telas
+
+Capturas do app com dados de demonstração (nomes fictícios, sem fotos de
+convidados).
+
+**Cantando:** a melodia original em barras, a voz de quem canta em rosa por
+cima, a letra palavra por palavra e a nota parcial.
+
+![Tela de execução](karaoke-docs/imagens/execucao.png)
+
+**Fim da música:** nota geral, as cinco dimensões avaliadas e o QR para o
+próximo entrar na fila.
+
+![Fim de música](karaoke-docs/imagens/fim-de-musica.png)
+
+| Biblioteca | Fila e QR |
+|---|---|
+| ![Biblioteca](karaoke-docs/imagens/biblioteca.png) | ![Fila e QR](karaoke-docs/imagens/fila.png) |
+| **Ranking** | **Teste de microfone** |
+| ![Ranking](karaoke-docs/imagens/ranking.png) | ![Teste de microfone](karaoke-docs/imagens/teste-de-mic.png) |
+
+**No celular dos convidados**, depois de ler o QR: entrar com o nome (e uma
+foto opcional), pedir a música e acompanhar o ranking.
+
+| Entrar | Pedir música | Ranking |
+|---|---|---|
+| <img src="karaoke-docs/imagens/celular-entrar.jpg" width="240"> | <img src="karaoke-docs/imagens/celular-busca.jpg" width="240"> | <img src="karaoke-docs/imagens/celular-ranking.jpg" width="240"> |
+
+As configurações ficam em [karaoke-docs/imagens/configuracoes.png](karaoke-docs/imagens/configuracoes.png).
+
 ## Como funciona
 
 ```
@@ -93,6 +123,7 @@ Comece por `karaoke-docs/INDEX.md`.
 | `karaoke-docs/TECNICO.md` | Cada módulo, fórmula, campo do banco e constante |
 | `karaoke-docs/FRONTEND.md` | Stack, design e arquitetura de tempo real do app |
 | `karaoke-docs/AGENTE.md` | Regras para quem (pessoa ou IA) continuar o código |
+| `karaoke-docs/NOVA-FONTE-DE-MUSICA.md` | Passo a passo e prompt para pedir a um agente uma nova fonte de busca e download |
 | `*/README.md` | Decisões e uso de cada pacote |
 
 ## Limitações conhecidas

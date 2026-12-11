@@ -1,6 +1,6 @@
 # Documentação do projeto de karaokê
 
-Cinco documentos, com papéis distintos e sem redundância entre eles.
+Seis documentos, com papéis distintos e sem redundância entre eles.
 
 | Arquivo | Para quem | Responde |
 |---|---|---|
@@ -9,6 +9,7 @@ Cinco documentos, com papéis distintos e sem redundância entre eles.
 | **MANUAL.md** | Usuário | Como instalar e usar, passo a passo |
 | **TECNICO.md** | Quem for modificar o código | Cada módulo, cada fórmula, cada campo do banco, cada constante |
 | **FRONTEND.md** | Quem for construir o cliente | Stack, design system, arquitetura de tempo real e ordem das telas |
+| **NOVA-FONTE-DE-MUSICA.md** | Você, ao pedir a um agente uma nova fonte de busca e download | O que conferir na API, passo a passo e o prompt pronto |
 
 ## Por onde começar
 
