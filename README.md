@@ -82,12 +82,18 @@ mais comum no desktop.
 | `karaoke-setup/` | Instaladores do desktop e do notebook e o gerador do zip do notebook |
 | `karaoke-docs/` | Documentação completa (ver abaixo) |
 | `*.bat` | Atalhos de clicar: `karaoke`, `ligar servidor`, `preparar ambiente`, `karaoke_ext` |
+| `preparacao-ambiente/` | O que levar e clicar: `Fora da rede/` (zip e tutorial do notebook, copiados pelo gerador) e `Servidor/` (atalhos numerados de ligar, desligar e conferir o servidor) |
+| `Tutorial instalação fora da rede.html` | Passo a passo do notebook; fonte única (o gerador copia para o zip e para `preparacao-ambiente`) |
 
 Ficam **fora do repositório** (ver `.gitignore`): ambientes Python
 (`.venv-*`), músicas e pacotes preparados (`musicas/`, `pacotes/`,
 `preparado/`, direito autoral), bancos e fotos dos convidados (`data/`),
 configurações locais (`settings.json`), o resumo do PIN (`pin-padrao.json`),
-logs e zips gerados.
+logs e zips gerados. Também ficam fora a `lixeira/` (o que o app remove vai para lá, recuperável)
+e a cópia instalada do notebook em `preparacao-ambiente/Fora da rede/karaoke-notebook/`.
+
+Na pasta `preparado/` fica um pacote de música usado como biblioteca e pelos
+testes automáticos; não renomeie (o app, o servidor e os manuais usam o nome).
 
 ## Instalar e usar
 

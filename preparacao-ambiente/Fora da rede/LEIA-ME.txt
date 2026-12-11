@@ -34,3 +34,4 @@ ATUALIZAR DEPOIS
   Quando o app mudar no desktop, gere um zip novo (no desktop):
     E:\karaoke\.venv-client\Scripts\python.exe E:\karaoke\karaoke-setup\gerar-pacote-notebook.py
   e repita a instalacao por cima (as configuracoes do notebook ficam).
+  O comando ja atualiza o zip e o tutorial desta pasta; nao copie a mao.
