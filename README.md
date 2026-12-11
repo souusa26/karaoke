@@ -39,11 +39,12 @@ próximo entrar na fila.
 | ![Ranking](karaoke-docs/imagens/ranking.png) | ![Teste de microfone](karaoke-docs/imagens/teste-de-mic.png) |
 
 **No celular dos convidados**, depois de ler o QR: entrar com o nome (e uma
-foto opcional), pedir a música e acompanhar o ranking.
+foto opcional), pedir a música, buscar e baixar uma que não está na
+biblioteca e acompanhar o ranking. Cada coisa tem a sua aba.
 
-| Entrar | Pedir música | Ranking |
-|---|---|---|
-| <img src="karaoke-docs/imagens/celular-entrar.jpg" width="240"> | <img src="karaoke-docs/imagens/celular-busca.jpg" width="240"> | <img src="karaoke-docs/imagens/celular-ranking.jpg" width="240"> |
+| Entrar | Músicas | Baixar | Ranking |
+|---|---|---|---|
+| <img src="karaoke-docs/imagens/celular-entrar.jpg" width="200"> | <img src="karaoke-docs/imagens/celular-busca.jpg" width="200"> | <img src="karaoke-docs/imagens/celular-baixar.jpg" width="200"> | <img src="karaoke-docs/imagens/celular-ranking.jpg" width="200"> |
 
 **Configurações > Áudio:** retorno da voz, eco, afinador e dificuldade.
 
