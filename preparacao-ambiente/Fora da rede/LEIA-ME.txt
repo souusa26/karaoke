@@ -1,5 +1,5 @@
 ﻿KARAOKE NO NOTEBOOK (FORA DE CASA)
-Pacote gerado em 11/12/2026 com o codigo atual do desktop.
+Pacote atualizado em 22/12/2026 com o codigo atual do desktop.
 
 O QUE LEVAR PARA O NOTEBOOK
   karaoke-notebook.zip            o app (mesmas telas do desktop)
@@ -27,8 +27,31 @@ DIFERENCAS EM RELACAO AO DESKTOP (de proposito)
     precisam estar na rede do notebook. As fotos deles ficam no notebook.
   - A busca de musicas pelo celular usa a API do YouTube que roda no desktop
     (localhost:8090) e NAO funciona no notebook.
-  - A primeira musica vem pela internet (~29 MB). As proximas da fila chegam
-    enquanto a atual toca.
+  - A primeira musica vem pela internet (~11 MB). As tres proximas da fila
+    chegam enquanto a atual toca. Para nao depender da internet da festa,
+    clique em "Preparar todas as musicas", em Configuracoes > Musicas, antes de
+    sair de casa (~430 MB com 39 musicas, mais rapido na mesma rede do desktop).
+  - Se a internet cair, a festa continua com as musicas que ja estao no
+    notebook. As notas ficam guardadas e entram no ranking quando a conexao
+    voltar.
+  - O celular de quem organiza controla a TV pela aba "Controle" da pagina do
+    QR code, com o PIN. Em "Mixagem" ficam as barras de volume da musica, do
+    microfone, eco, afinador e ajustes do microfone.
+
+NO DIA DA FESTA
+  1. Antes de sair de casa: "Preparar todas as musicas" (Configuracoes > Musicas).
+  2. Ligue o notebook na tomada e na TV, e plugue o microfone. Plugou depois
+     de abrir o app? Configuracoes > Microfone > "Procurar aparelhos de novo".
+  3. Abra o app. Se a festa anterior ainda estiver aberta, ele pergunta se e
+     uma festa nova: responda que sim, para a fila e o ranking comecarem do zero.
+  4. Cante um pedaco no "Teste de mic" para conferir o microfone.
+  5. Mostre "Fila e QR" na TV. Os celulares precisam estar no mesmo Wi-Fi.
+  6. No seu celular, abra "Controle" com o PIN: da para chamar o proximo,
+     pausar e mexer no volume sem voltar ao notebook.
+  Com caixa de som, o microfone ouve a musica junto com a voz. Quando isso
+  passa do limite, a nota vale do mesmo jeito e leva um sinal no ranking (o
+  desenho de uma caixa de som). Microfone perto da boca e longe da caixa ajuda;
+  com fone, ele nao ouve a musica.
 
 ATUALIZAR DEPOIS
   Quando o app mudar no desktop, gere um zip novo (no desktop):

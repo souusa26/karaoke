@@ -99,7 +99,13 @@ if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) { & $python -m venv
 $py = Join-Path $venv "Scripts\python.exe"
 Write-Output "      Dependencias (PySide6 e a maior, alguns minutos na primeira vez)"
 & $py -m pip install --upgrade pip --quiet
-& $py -m pip install --quiet "PySide6==6.12.1" numpy scipy sounddevice soundfile aiohttp qrcode
+# As versoes testadas no desktop: reinstalar daqui a meses da o mesmo app de hoje
+$testadas = @("PySide6==6.12.1", "numpy==2.5.5", "scipy==1.18.1", "sounddevice==0.5.6", "soundfile==0.14.0", "aiohttp==3.14.5", "qrcode==8.2")
+& $py -m pip install --quiet $testadas
+if ($LASTEXITCODE -ne 0) {
+    Write-Output "      As versoes testadas nao servem neste Python; tentando as mais novas que servem"
+    & $py -m pip install --quiet "PySide6==6.12.1" numpy scipy sounddevice soundfile aiohttp qrcode
+}
 if ($LASTEXITCODE -ne 0) { Write-Output "Falhou instalando as dependencias (mensagem acima)."; exit 1 }
 
 # ---- 4. servidor -------------------------------------------------------------------

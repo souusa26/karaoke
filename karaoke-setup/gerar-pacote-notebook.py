@@ -4,7 +4,7 @@ Gera E:\\karaoke\\dist\\karaoke-notebook.zip so com o codigo que o cliente
 precisa (sem musicas, sem banco, sem configuracoes desta maquina):
 
     karaoke-client\\      app (QML, motor, pagina dos convidados)
-    shared\\              scoring.py e yin.py
+    shared\\              scoring.py, yin.py, loudness.py, keyshift.py e syllables.py
     karaoke-server\\      so db.py e providers\\ (o cliente importa o formato)
     instalar-notebook.ps1
     preparar ambiente.bat, karaoke_ext.bat   (os dois de clicar no notebook)
