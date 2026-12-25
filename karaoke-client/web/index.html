@@ -6,24 +6,33 @@
 <meta name="theme-color" content="#0A0612">
 <title>Karaokê · entrar na fila</title>
 <!-- Pagina dos convidados (FRONTEND.md 7.8). Sem framework, sem fonte externa,
-     sem imagem: abre rapido em celular ruim e rede ruim. Tres telas: entrar,
+     sem emoji (icones sao SVG embutido), sem imagem: abre rapido em celular ruim e rede ruim. Tres telas: entrar,
      buscar, minha fila. Token da festa na URL (?s=CODIGO). -->
 <style>
   :root {
     --bg: #0A0612; --surface: #140C24; --elev: #1E1335;
     --mag: #FF2D95; --cyan: #00E5FF; --violet: #7B2FFF; --amber: #FFB800; --red: #FF3B30;
-    --t1: #FFFFFF; --t2: #B9A8D0; --t3: #6B5B86;
+    --t1: #FFFFFF; --t2: #B9A8D0; --t3: #9C8CBA;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--t1);
     font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body { min-height: 100vh; padding: 16px 16px calc(88px + env(safe-area-inset-bottom)); }
+  body { min-height: 100vh; padding: 12px 16px calc(96px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  header .who { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--t2); font-size: 15px; }
+  header .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h1 { font-size: 28px; margin: 8px 0 4px; font-weight: 900; }
   .brand { color: var(--mag); font-weight: 900; letter-spacing: 2px; font-size: 15px; }
   .muted { color: var(--t3); } .sec { color: var(--t2); }
   input { width: 100%; min-height: 52px; padding: 0 16px; border-radius: 14px;
     border: 2px solid var(--elev); background: var(--surface); color: var(--t1); font-size: 18px; }
-  input:focus { outline: none; border-color: var(--mag); }
+  textarea { display: block; width: 100%; min-height: 132px; padding: 12px 16px; border-radius: 14px; resize: vertical;
+    border: 2px solid var(--elev); background: var(--surface); color: var(--t1); font: inherit; font-size: 18px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--mag); }
+  select { width: 100%; min-height: 48px; padding: 0 40px 0 16px; border-radius: 14px; border: 2px solid var(--elev);
+    color: var(--t1); font: inherit; font-weight: 700; appearance: none; -webkit-appearance: none;
+    background: linear-gradient(45deg, transparent 50%, var(--t2) 50%) right 22px center / 7px 7px no-repeat,
+      linear-gradient(135deg, var(--t2) 50%, transparent 50%) right 15px center / 7px 7px no-repeat, var(--surface); }
   button { min-height: 48px; min-width: 48px; padding: 0 20px; border-radius: 999px; border: 2px solid var(--mag);
     background: transparent; color: var(--t1); font-size: 17px; font-weight: 700; }
   button.primary { background: var(--mag); color: var(--bg); }
@@ -31,17 +40,38 @@
   .row { display: flex; gap: 12px; align-items: center; }
   .grow { flex: 1; min-width: 0; }
   .card { background: var(--surface); border: 1px solid var(--elev); border-radius: 18px; padding: 14px 16px; margin: 10px 0; }
+  .card.row > button { flex: none; }                 /* o botao nunca encolhe por cima do texto */
+  .card .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .searchbar { display: flex; gap: 8px; margin-top: 8px; }
+  .searchbar input { flex: 1; min-width: 0; }
+  .searchbar button { flex: none; padding: 0 16px; }
+  .intro { margin: 4px 0 12px; font-size: 15px; }
   .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .badge { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+  /* texto comprido (motivo de um download que falhou) quebra em linhas: numa linha so, a
+     pagina ficava mais larga que o celular e o menu de baixo saia da tela */
+  .badge { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 13px; border: 1px solid currentColor;
+    max-width: 100%; overflow-wrap: anywhere; }
   .ready { color: var(--cyan); } .working { color: var(--amber); } .error { color: var(--red); } .idle { color: var(--t3); }
   .chip { display: inline-block; margin: 6px 8px 0 0; }
-  .msg { padding: 12px 16px; border-radius: 14px; margin: 12px 0; }
+  #msg { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 20; }
+  .msg { padding: 12px 16px; border-radius: 14px; margin: 0; box-shadow: 0 6px 24px #000a; }
   .msg.err { background: #3a0d18; color: #ffb3c0; } .msg.ok { background: #0b2e33; color: var(--cyan); }
-  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface);
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; background: var(--surface);
     border-top: 1px solid var(--elev); padding-bottom: env(safe-area-inset-bottom); }
-  nav button { flex: 1; border: 0; border-radius: 0; min-height: 64px; padding: 0 4px; font-size: 15px; color: var(--t2); }
+  nav button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; min-height: 64px; padding: 6px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font-size: 12px; font-weight: 700; color: var(--t2); white-space: nowrap; }
+  nav button i { display: block; width: 22px; height: 22px; pointer-events: none; }
+  nav button svg { display: block; }
+  nav button b { font-weight: 700; pointer-events: none; }
   nav button.on { color: var(--mag); }
+  @media (max-width: 374px) { nav button { font-size: 11px; } }     /* seis abas em celular estreito */
   .hidden { display: none !important; }
+  /* aviso da vez: fica no topo em qualquer aba */
+  .turn { position: sticky; top: 8px; z-index: 15; margin: 10px 0; padding: 14px 16px; border-radius: 18px; border: 2px solid var(--mag);
+    background: #2a0c26; box-shadow: 0 6px 24px #000a; }
+  .turn b { display: block; font-size: 19px; }
+  .turn.go { border-color: var(--cyan); background: #0b2e33; }
   .photo { display: flex; gap: 14px; align-items: center; margin: 14px 0; }
   .avatar { width: 72px; height: 72px; border-radius: 50%; flex: none; object-fit: cover;
     background: var(--elev); border: 2px solid var(--mag); display: flex; align-items: center;
@@ -52,17 +82,64 @@
   .rk { display: flex; gap: 12px; align-items: center; }
   .rk .pos { width: 34px; font-weight: 900; color: var(--t3); text-align: right; flex: none; }
   .rk .avatar { width: 48px; height: 48px; font-size: 20px; border-width: 2px; }
+  .qrow .avatar { width: 44px; height: 44px; font-size: 18px; border-width: 2px; }
+  .duo { display: flex; flex: none; }
+  .duo .avatar + .avatar { margin-left: -12px; }
+  .card.now .qrow .avatar { width: 56px; height: 56px; font-size: 22px; }
   .rk .pts { font-weight: 900; font-size: 22px; font-variant-numeric: tabular-nums; }
   .rk.p1 .pos, .rk.p1 .pts { color: var(--amber); } .rk.p2 .pos, .rk.p2 .pts { color: var(--cyan); } .rk.p3 .pos, .rk.p3 .pts { color: var(--mag); }
+  .spk-i { flex: none; color: var(--amber); }
+  .spk { display: flex; gap: 10px; align-items: center; justify-content: center; color: var(--t2); font-size: 14px; }
   .card.me { border-color: var(--mag); }
+  .card.now { border-color: var(--cyan); }
+  .qrow { display: flex; gap: 12px; align-items: center; }
+  .qrow .pos { width: 28px; font-weight: 900; color: var(--t3); text-align: right; flex: none; }
+  .you { color: var(--mag); font-weight: 900; font-size: 13px; }
+  details summary { cursor: pointer; color: var(--t2); font-weight: 700; padding: 10px 0; }
   .tabs2 { display: flex; gap: 8px; margin: 8px 0 4px; }
   .tabs2 button { min-height: 40px; padding: 0 16px; font-size: 15px; border-color: var(--elev); color: var(--t2); }
   .tabs2 button.on { background: var(--mag); border-color: var(--mag); color: var(--bg); }
   .link { border: 0; min-height: 40px; padding: 0 8px; color: var(--t3); font-weight: 400; }
+  .fb p { margin: 8px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* controle remoto (so com PIN) */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; }
+  .grid2 button, .grid3 button { width: 100%; padding: 0 8px; }
+  button.cyan { border-color: var(--cyan); } button.violet { border-color: var(--violet); }
+  button.red { border-color: var(--red); } button.amber { border-color: var(--amber); }
+  .tv { border-color: var(--violet); }
+  .tv .big { font-size: 20px; font-weight: 900; }
+  .bar { height: 6px; border-radius: 3px; background: var(--elev); margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--violet); }
+  .keyrow { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 6px 0; }
+  .keyrow b { min-width: 64px; text-align: center; font-size: 20px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 84px); grid-template-rows: repeat(3, 84px);
+    gap: 10px; justify-content: center; margin: 18px 0; }
+  .pad button { width: 84px; height: 84px; padding: 0; border-radius: 22px; border-color: var(--elev);
+    background: var(--surface); display: flex; align-items: center; justify-content: center; }
+  .pad button:active { background: var(--elev); }
+  .pad .ok { border-radius: 50%; background: var(--mag); border-color: var(--mag); color: var(--bg); font-weight: 900; font-size: 20px; }
+  .pad .u { grid-column: 2; grid-row: 1; } .pad .l { grid-column: 1; grid-row: 2; } .pad .ok { grid-column: 2; grid-row: 2; }
+  .pad .r { grid-column: 3; grid-row: 2; } .pad .d { grid-column: 2; grid-row: 3; }
+  .pad svg { pointer-events: none; }
+  /* aba Mixagem: as barras de mic e audio dos Ajustes da TV */
+  .mx-sec { font-weight: 700; margin: 18px 0 4px; }
+  .mx { padding: 10px 0 6px; border-bottom: 1px solid var(--elev); }
+  .mx .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 16px; }
+  .mx .top b { color: var(--t1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mx.off { opacity: .4; }
+  .mx input[type=range] { width: 100%; min-height: 40px; padding: 0; border: 0; background: transparent; accent-color: var(--mag); }
+  .mx .note { color: var(--t3); font-size: 13px; }
+  .mx button.tog { min-height: 40px; padding: 0 18px; font-size: 15px; border-color: var(--cyan); }
+  .mx button.tog.on { background: var(--cyan); color: var(--bg); }
 </style>
 </head>
 <body>
-<div class="brand">KARAOKÊ</div>
+<header>
+  <div class="brand">KARAOKÊ</div>
+  <div class="who hidden" id="hdr"><span id="hdr-name"></span><button type="button" class="link" id="hdr-change">trocar</button></div>
+</header>
+<div id="turn" class="turn hidden" role="status"></div>
 
 <!-- 1. entrar -->
 <section id="v-join">
@@ -81,17 +158,36 @@
   </form>
 </section>
 
-<!-- 2. buscar -->
+<!-- 2. biblioteca: musicas prontas para pedir -->
 <section id="v-search" class="hidden">
-  <h1>Escolha a música</h1>
-  <input id="q" type="search" placeholder="título ou artista" autocomplete="off">
+  <h1>Músicas</h1>
+  <input id="q" type="search" placeholder="procurar na biblioteca" autocomplete="off">
   <input id="partner" maxlength="40" placeholder="cantar em dupla? nome da outra pessoa (opcional)" style="margin-top:10px">
+  <p class="working hidden" id="partner-note" role="status" style="font-size:15px;margin:8px 0 0">Dupla usa dois microfones, e a TV está com um só. Dá para pedir, mas avise quem organiza antes da vez de vocês.</p>
+  <select id="order" aria-label="Ordem das músicas" style="margin-top:10px">
+    <option value="artist">Ordem: por artista</option>
+    <option value="title">Ordem: por título, de A a Z</option>
+    <option value="recent">Ordem: mais recentes primeiro</option>
+  </select>
   <div id="songs"></div>
+  <p class="muted" style="font-size:15px">Não achou? Toque em <b>Baixar</b> aqui embaixo.</p>
 </section>
 
-<!-- 3. minha fila -->
+<!-- 2b. buscar e baixar da internet -->
+<section id="v-net" class="hidden">
+  <h1>Buscar e baixar</h1>
+  <p class="sec intro">Busca no YouTube e baixa o áudio em MP3. Prepara sozinho; leva alguns minutos e depois aparece em <b>Músicas</b>.</p>
+  <form class="searchbar" id="net-form">
+    <input id="nq" type="search" placeholder="título ou artista" autocomplete="off" enterkeyhint="search">
+    <button class="primary" id="net-go" type="submit">Buscar</button>
+  </form>
+  <div id="net-mine"></div>
+  <div id="net-res"></div>
+</section>
+
+<!-- 3. fila da festa (a mesma da TV), com os pedidos da pessoa em destaque -->
 <section id="v-mine" class="hidden">
-  <h1>Minha fila</h1>
+  <h1>Fila da festa</h1>
   <p class="sec" id="who"></p>
   <div class="photo" id="ph-mine">
       <img class="avatar hidden" alt="sua foto"><div class="avatar">?</div>
@@ -106,16 +202,115 @@
 <section id="v-rank" class="hidden">
   <h1>Ranking</h1>
   <div class="tabs2"><button id="rk-party" class="on">Esta festa</button><button id="rk-all">Sempre</button></div>
+  <select id="rk-level" class="hidden" aria-label="Nível de dificuldade" style="margin-bottom:12px"></select>
   <div id="rank"></div>
+  <details id="rk-reset" style="margin-top:28px">
+    <summary class="muted" style="font-size:14px;cursor:pointer">Zerar ranking (quem organiza)</summary>
+    <p class="muted" style="font-size:14px">Tira todas as notas do ranking desta festa e do geral. Elas ficam guardadas no histórico do computador. Pede o PIN do karaokê.</p>
+    <form class="searchbar" id="rk-form">
+      <input id="rk-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
+      <button class="primary" type="submit">Zerar</button>
+    </form>
+  </details>
 </section>
 
-<div id="msg"></div>
+<!-- 5. controle remoto da TV (so para quem organiza: pede o PIN uma vez) -->
+<section id="v-ctl" class="hidden">
+  <h1>Controle</h1>
+  <div id="ctl-lock">
+    <p class="sec intro">Para quem organiza a festa: controla a TV daqui. Digite o PIN do karaokê uma vez neste celular.</p>
+    <form class="searchbar" id="ctl-pinf">
+      <input id="ctl-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
+      <button class="primary" type="submit">Liberar</button>
+    </form>
+  </div>
+  <div id="ctl-on" class="hidden">
+    <div class="tabs2"><button id="ct-quick" class="on">Atalhos</button><button id="ct-pad">Setas</button><button id="ct-mix">Mixagem</button></div>
+    <div class="card tv" id="ctl-tv"></div>
+
+    <div id="ctl-quick">
+      <div class="grid2" id="ctl-play"></div>
+      <div class="keyrow hidden" id="ctl-key">
+        <button class="cyan" data-c="key" data-d="-1">−</button><b id="ctl-keyv">tom 0</b><button class="cyan" data-c="key" data-d="1">+</button>
+      </div>
+      <div class="grid2"><button class="cyan" data-c="next">Chamar o próximo</button><button class="violet" data-c="restart">Recomeçar</button></div>
+
+      <div class="sec" style="font-weight:700;margin:18px 0 6px">Escolher música</div>
+      <input id="ctl-who" maxlength="40" placeholder="quem vai cantar">
+      <input id="ctl-who2" maxlength="40" placeholder="dupla? nome da outra pessoa (opcional)" style="margin-top:8px">
+      <p class="working hidden" id="ctl-who2-note" role="status" style="font-size:15px;margin:8px 0 0">Dupla usa dois microfones, e a TV está com um só. Escolha o Microfone 2 na TV, em Configurações &gt; Microfone.</p>
+      <input id="ctl-q" type="search" placeholder="nome da música ou artista" autocomplete="off" style="margin-top:8px">
+      <div id="ctl-songs"></div>
+
+      <div class="sec" style="font-weight:700;margin:18px 0 6px">Mostrar na TV</div>
+      <div class="grid3">
+        <button class="violet" data-c="screen" data-k="library">Biblioteca</button>
+        <button class="violet" data-c="screen" data-k="queue">Fila e QR</button>
+        <button class="violet" data-c="screen" data-k="ranking">Ranking</button>
+        <button class="violet" data-c="screen" data-k="perform">Música</button>
+        <button class="violet" data-c="screen" data-k="result">Nota</button>
+        <button class="violet" data-c="screen" data-k="settings">Ajustes</button>
+      </div>
+    </div>
+
+    <div id="ctl-padv" class="hidden">
+      <p class="sec intro">As setas andam pelos botões da TV (o selecionado ganha um contorno branco). OK aperta.</p>
+      <div class="pad">
+        <button class="u" data-c="up" aria-label="cima"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/></svg></button>
+        <button class="l" data-c="left" aria-label="esquerda"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg></button>
+        <button class="ok" data-c="ok">OK</button>
+        <button class="r" data-c="right" aria-label="direita"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></button>
+        <button class="d" data-c="down" aria-label="baixo"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <div class="grid2">
+        <button class="amber" data-c="back"><span style="display:inline-flex;gap:8px;align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3"/></svg>Voltar</span></button>
+        <button class="violet" data-c="screen" data-k="library">Biblioteca</button>
+      </div>
+      <div class="sec" style="font-weight:700;margin:18px 0 6px">Escrever no campo selecionado na TV</div>
+      <form class="searchbar" id="ctl-typef">
+        <input id="ctl-text" maxlength="80" placeholder="texto" autocomplete="off" enterkeyhint="send">
+        <button class="primary" type="submit">Enviar</button>
+      </form>
+      <p><button type="button" class="link" data-c="erase">apagar o campo</button></p>
+    </div>
+
+    <div id="ctl-mixv" class="hidden">
+      <p class="sec intro">As mesmas barras dos Ajustes da TV. Muda na hora, até no meio da música, e fica guardado.</p>
+      <div id="ctl-mix"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. feedback: qualquer pessoa escreve; ler pede o PIN de quem organiza, toda vez -->
+<section id="v-fb" class="hidden">
+  <h1>Feedback</h1>
+  <p class="sec intro">Conte o que achou ou avise de um erro. Só quem organiza a festa lê.</p>
+  <form id="fb-form">
+    <div class="tabs2" id="fb-kind" style="margin-bottom:12px"><button type="button" data-k="comentario" class="on">Comentário</button><button type="button" data-k="erro">Erro</button></div>
+    <textarea id="fb-text" maxlength="1000" aria-label="Sua mensagem"></textarea>
+    <input id="fb-name" maxlength="40" autocomplete="off" placeholder="sem nome" aria-label="Seu nome (opcional)" style="margin-top:10px">
+    <p class="muted" style="font-size:14px;margin:6px 0 14px">Prefere não se identificar? Apague o nome.</p>
+    <button class="primary" id="fb-go" type="submit">Enviar</button>
+  </form>
+  <details id="fb-box" style="margin-top:28px">
+    <summary class="muted" style="font-size:14px;cursor:pointer">Ver feedbacks (quem organiza)</summary>
+    <form class="searchbar" id="fb-pinf">
+      <input id="fb-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
+      <button class="primary" type="submit">Ver</button>
+    </form>
+    <div id="fb-list"></div>
+  </details>
+</section>
+
+<div id="msg" role="status" aria-live="polite"></div>
 
 <nav id="nav" class="hidden">
-  <button data-v="search" class="on">Buscar</button>
-  <button data-v="mine">Minha fila</button>
-  <button data-v="rank">Ranking</button>
-  <button data-v="join">Trocar nome</button>
+  <button data-v="search" class="on"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z"/></svg></i><b>Músicas</b></button>
+  <button data-v="net"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12 M7 10l5 5 5-5 M4 21h16"/></svg></i><b>Baixar</b></button>
+  <button data-v="mine"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8"/></svg></i><b>Fila</b></button>
+  <button data-v="ctl"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 6v4 M10 8h4 M10 14h.01 M14 14h.01 M10 17h.01 M14 17h.01"/></svg></i><b>Controle</b></button>
+  <button data-v="rank"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3h8v7a4 4 0 0 1-8 0z M8 5H4v1a4 4 0 0 0 4 4 M16 5h4v1a4 4 0 0 1-4 4 M12 14v4 M8 21h8 M9.5 18h5"/></svg></i><b>Ranking</b></button>
+  <button data-v="fb"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16l4-4h12a2 2 0 0 0 2-2z M8 8h8 M8 12h5"/></svg></i><b>Feedback</b></button>
 </nav>
 
 <script>
@@ -123,30 +318,51 @@
 const S = new URLSearchParams(location.search).get("s") || "";
 const $ = (id) => document.getElementById(id);
 let me = localStorage.getItem("karaoke.name." + S) || "";
+// Festa nova, codigo novo: o ultimo nome usado neste celular ja vem escrito. Vale
+// enquanto o endereco da TV for o mesmo (o navegador guarda por endereco).
+const LAST = "karaoke.name", lastName = () => localStorage.getItem(LAST) || "";
 let mineTimer = null;
 
-function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : t; return d.innerHTML; }
+// Vale para texto e para dentro de aspas (data-n="..."): sem escapar as aspas, um
+// nome digitado por um convidado virava comando na pagina dos outros.
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, c => ESC[c]); }
+let sayTimer = null;
 function say(text, ok) {
+  clearTimeout(sayTimer);                  // o relógio do aviso anterior apagava o novo antes da hora
   $("msg").innerHTML = text ? `<div class="msg ${ok ? "ok" : "err"}">${esc(text)}</div>` : "";
-  if (text) setTimeout(() => { $("msg").innerHTML = ""; }, 4000);
+  if (text) sayTimer = setTimeout(() => { $("msg").innerHTML = ""; }, 4000);
 }
+const NO_TV = "Sem contato com a TV. Veja se o celular está no Wi-Fi da festa";
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
-                                       body: JSON.stringify({ s: S, ...body }) } : {});
+  let r;
+  try {
+    r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
+                                   body: JSON.stringify({ s: S, ...body }) } : {});
+  } catch { throw new Error(NO_TV); }      // o navegador diria "Failed to fetch"
   const t = await r.text();
   let d; try { d = JSON.parse(t); } catch { d = { error: t }; }
   if (!r.ok) throw new Error(d.error || t || ("erro " + r.status));
   return d;
 }
 function show(v) {
-  for (const x of ["join", "search", "mine", "rank"]) $("v-" + x).classList.toggle("hidden", x !== v);
+  for (const x of ["join", "search", "net", "mine", "rank", "ctl", "fb"]) $("v-" + x).classList.toggle("hidden", x !== v);
   $("nav").classList.toggle("hidden", v === "join");
+  $("hdr").classList.toggle("hidden", v === "join" || !me);
+  $("hdr-name").textContent = me ? "Olá, " + me : "";
+  window.scrollTo(0, 0);
   for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === v);
   clearInterval(mineTimer);
-  if (v === "search") searchNow();
+  clearInterval(netTimer);
+  if (v === "search") { searchNow(); mineTimer = setInterval(searchNow, 15000); }
+  if (v === "net") { loadNet(); netTimer = setInterval(loadNet, 5000); if (!$("nq").value) $("nq").value = $("q").value; }
   if (v === "rank") { loadRank(); mineTimer = setInterval(loadRank, 10000); }
   if (v === "mine") { loadPhoto(); loadMine(); mineTimer = setInterval(loadMine, 5000); }
-  if (v === "join") { $("name").value = me; $("name").focus(); }
+  if (v === "ctl") { ctlShow(); if (ctlT) { ctlState(); mineTimer = setInterval(ctlState, 1500); } }
+  $("fb-box").open = false; fbHide();                 // a lista de feedbacks nunca fica aberta ao sair da aba
+  if (v === "fb" && !fbNameSet) $("fb-name").value = me;
+  // nome ja escrito: nao abre o teclado, basta tocar em Entrar
+  if (v === "join") { $("name").value = me || lastName(); if (me || !lastName()) $("name").focus(); }
 }
 
 // ---- 1. entrar: casamento aproximado sugere perfis existentes
@@ -154,9 +370,9 @@ $("f-join").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     const d = await api("/api/join", { name: $("name").value });
-    if (d.suggestions.length && !$("sugg").dataset.asked) {
+    if (d.suggestions.length && d.name !== lastName() && !$("sugg").dataset.asked) {
       $("sugg").dataset.asked = "1";
-      $("sugg").innerHTML = `<p class="sec">Você é alguém que já cantou hoje?</p>` +
+      $("sugg").innerHTML = `<p class="sec">Você é alguém que já cantou aqui?</p>` +
         d.suggestions.map(n => `<button type="button" class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join("") +
         `<button type="button" class="chip" data-n="${esc(d.name)}">Não, sou ${esc(d.name)}</button>`;
       return;
@@ -213,63 +429,189 @@ async function loadPhoto() {
 }
 
 function enter(n) {
-  me = n; localStorage.setItem("karaoke.name." + S, me);
+  me = n; localStorage.setItem("karaoke.name." + S, me); localStorage.setItem(LAST, me);
   if (pendingPhoto) { sendPhoto(pendingPhoto).catch(err => say(err.message)); pendingPhoto = null; showPhoto($("ph-join"), null); }
   $("sugg").innerHTML = ""; delete $("sugg").dataset.asked;
   $("who").textContent = "Cantando como " + me;
   show("search");
+  checkTurn();
 }
+
+// ---- a sua vez: vale em qualquer aba, enquanto a pagina estiver aberta e a tela
+// acesa. Com o celular bloqueado o navegador nao deixa avisar (a pagina e http):
+// por isso confere de novo assim que a pessoa volta para ela.
+let turnKey = "";
+const TITLE = document.title;
+async function checkTurn() {
+  if (!me || document.hidden) return;
+  let list = null;
+  try { list = await api("/api/mine?s=" + encodeURIComponent(S) + "&name=" + encodeURIComponent(me)); }
+  catch { /* sem rede ou festa trocada: a aba aberta explica; o aviso velho sai */ }
+  const now = (list || []).find(q => q.state === "singing"), q = now || (list || []).find(q => q.next);
+  const box = $("turn"), key = q ? q.id + (now ? "agora" : "proxima") : "";
+  box.classList.toggle("hidden", !q);
+  box.classList.toggle("go", !!now);
+  document.title = !q ? TITLE : now ? "É a sua vez!" : "Sua vez é a próxima!";
+  if (!list || key === turnKey) return;    // uma falha de rede nao faz vibrar de novo
+  turnKey = key;
+  box.innerHTML = !q ? "" : now ? `<b>É a sua vez!</b>${esc(q.title)}` : `<b>Você é a próxima pessoa a cantar</b>${esc(q.title)}. Fique por perto da TV.`;
+  if (q && navigator.vibrate) navigator.vibrate(now ? [300, 120, 300, 120, 300] : [200, 100, 200]);
+}
+checkTurn();
+setInterval(checkTurn, 5000);
+document.addEventListener("visibilitychange", checkTurn);
 
 // ---- 2. buscar
 let qTimer = null;
 $("q").addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(searchNow, 250); });
+$("order").value = localStorage.getItem("karaoke.order") || "artist";
+$("order").addEventListener("change", () => { localStorage.setItem("karaoke.order", $("order").value); $("order").blur(); searchNow(); });
+// Dupla usa dois microfones: com um so na TV, a pessoa sabe antes de pedir, e nao na
+// hora de cantar. Pergunta a TV cada vez que alguem comeca a escrever o segundo nome.
+// App antigo nao responde "duet": ai nada aparece.
+let micAsk = 0;
+async function duetNote(field) {
+  const note = $(field + "-note"), on = () => $(field).value.trim() !== "";
+  if (!on()) { note.classList.add("hidden"); return; }
+  if (Date.now() - micAsk > 10000) {
+    micAsk = Date.now();
+    try { oneMic = (await api("/api/session?s=" + encodeURIComponent(S))).duet === false; } catch { /* o pedido diz o erro */ }
+  }
+  note.classList.toggle("hidden", !(oneMic && on()));
+}
+let oneMic = false;
+for (const f of ["partner", "ctl-who2"]) $(f).addEventListener("input", () => duetNote(f));
+
+// Musica pedida agora ha pouco: o botao espera, para o toque duplo nao pedir duas vezes
+const HOLD_MS = 2500, held = {};
+function holdBtn(id, text) {
+  const b = $("songs").querySelector(`button[data-id="${id}"]`); if (!b) return;
+  b.disabled = !!text; b.textContent = text || "Pedir";
+}
 async function searchNow() {
   try {
-    const list = await api("/api/songs?s=" + encodeURIComponent(S) + "&q=" + encodeURIComponent($("q").value));
+    const list = await api("/api/songs?s=" + encodeURIComponent(S) + "&order=" + $("order").value + "&q=" + encodeURIComponent($("q").value));
     $("songs").innerHTML = list.length ? list.map(s => `
       <div class="card row">
         <div class="grow">
           <div class="title">${esc(s.title)}</div>
           <div class="sec title">${esc(s.artist)}</div>
-          <span class="badge ${s.state}">${esc(s.label)}</span>
+          <div class="badges"><span class="badge ${s.lyrics === false ? "working" : s.state}">${esc(s.label)}</span></div>
         </div>
-        <button class="primary" data-id="${s.id}" ${s.state === "ready" || s.state === "working" ? "" : "disabled"}>Pedir</button>
+        <button class="primary" data-id="${s.id}" ${(s.state === "ready" || s.state === "working") && !held[s.id] ? "" : "disabled"}>${held[s.id] || "Pedir"}</button>
       </div>`).join("") : `<p class="muted">Nada encontrado.</p>`;
   } catch (err) { say(err.message); }
 }
 $("songs").addEventListener("click", async (e) => {
-  const id = e.target.dataset.id; if (!id) return;
-  e.target.disabled = true;
+  const id = e.target.dataset.id; if (!id || held[id]) return;
+  held[id] = "Pedindo"; holdBtn(id, held[id]);
   try {
     const partner = $("partner").value.trim();
     const d = await api("/api/queue", { name: me, song_id: Number(id), partner });
-    say("Pronto! " + (partner ? "Você e " + partner + " estão" : "Você está") + " na posição " + d.position + " da fila.", true);
-    $("partner").value = "";
+    say("Pronto! " + (partner ? "Você e " + partner + " estão" : "Você está") + " na posição " + (d.place || d.position) + " da fila.", true);
+    $("partner").value = ""; duetNote("partner");
+    held[id] = "Na fila"; holdBtn(id, held[id]);
+    await new Promise(ok => setTimeout(ok, HOLD_MS));
   } catch (err) { say(err.message); }
-  e.target.disabled = false;
+  delete held[id]; holdBtn(id);
 });
 
-// ---- 3. minha fila (atualiza a cada 5 s so enquanto esta tela esta aberta)
+// ---- 2b. bibliotecas abertas (sem aprovacao; limites no app)
+let netTimer = null;
+function mmss(s) { if (!s) return ""; s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+$("net-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("nq").value.trim();
+  if (q.length < 2) { say("Escreva o título ou o artista"); $("nq").focus(); return; }
+  $("nq").blur();
+  $("net-go").disabled = true;
+  $("net-res").innerHTML = `<p class="muted">Buscando "${esc(q)}"...</p>`;
+  try {
+    const d = await api("/api/find?s=" + encodeURIComponent(S) + "&q=" + encodeURIComponent(q));
+    const why = (d.errors || []).join(" ");        // sem resposta: so o motivo, a culpa nao e do nome
+    $("net-res").innerHTML = (why ? `<p class="muted">${esc(why)}</p>` : "") + (d.results.length ? d.results.map(r => `
+      <div class="card row">
+        <div class="grow">
+          <div class="title">${esc(r.title)}</div>
+          <div class="sec title">${esc(r.artist)}${r.duration ? " · " + mmss(r.duration) : ""}</div>
+          <div class="badges"><span class="badge">${esc(r.license)}</span>
+          ${r.label ? `<span class="badge working">${esc(r.label)}</span>` : ""}</div>
+        </div>
+        <button class="primary" data-key="${esc(r.key)}" ${r.state && r.state !== "error" ? "disabled" : ""}>Baixar</button>
+      </div>`).join("") : why ? "" : `<p class="muted">Nada encontrado no YouTube para "${esc(q)}". Tente outro nome ou o artista.</p>`);
+  } catch (err) { $("net-res").innerHTML = ""; say(err.message); }
+  $("net-go").disabled = false;
+});
+$("net-res").addEventListener("click", async (e) => {
+  const key = e.target.dataset.key; if (!key) return;
+  e.target.disabled = true;
+  try {
+    const d = await api("/api/fetch", { key, name: me });
+    say("Baixando \"" + d.title + "\". Quando ficar pronta, aparece em Músicas.", true);
+    loadNet();
+  } catch (err) { say(err.message); e.target.disabled = false; }
+});
+async function loadNet() {
+  try {
+    const list = await api("/api/fetches?s=" + encodeURIComponent(S) + "&name=" + encodeURIComponent(me));
+    $("net-mine").innerHTML = list.length ? `<div class="card"><div class="sec" style="font-weight:700">Seus downloads</div>` + list.map(j => `
+      <div style="margin:10px 0 2px"><div class="title">${esc(j.title)}</div>
+      <div class="badges"><span class="badge ${j.state === "error" ? "error" : j.state === "ready" ? "ready" : "working"}">${esc(j.label)}</span></div></div>`).join("") + `</div>` : "";
+  } catch (err) { /* silencioso: tenta de novo no proximo ciclo */ }
+}
+
+// ---- 3. fila da festa (atualiza a cada 5 s so enquanto esta tela esta aberta)
+let histOpen = false;
 async function loadMine() {
   try {
-    const list = await api("/api/mine?s=" + encodeURIComponent(S) + "&name=" + encodeURIComponent(me));
-    $("mine").innerHTML = list.length ? list.map(q => `
-      <div class="card">
-        <div class="title">${esc(q.title)}</div>
-        ${q.partner ? `<div class="sec">em dupla: ${esc(q.singer)} & ${esc(q.partner)}</div>` : ""}
-        <div class="row"><span class="badge ${q.state === "singing" ? "ready" : q.state === "done" ? "idle" : "working"}">${esc(q.label)}</span>
-        <span class="sec">${q.state === "waiting" || q.state === "ready"
-            ? (q.ahead === 0 ? "você é a próxima pessoa" : q.ahead + (q.ahead === 1 ? " pessoa" : " pessoas") + " antes")
-            : ""}</span></div>
-      </div>`).join("") : `<p class="muted">Você ainda não pediu nenhuma música.</p>`;
+    const p = await api("/api/party?s=" + encodeURIComponent(S));
+    const key = (me || "").trim().toLowerCase();
+    const isMe = q => [q.singer, q.partner].some(n => n && n.trim().toLowerCase() === key);
+    const who = q => esc(q.singer) + (q.partner ? " & " + esc(q.partner) : "");
+    const pic = (name, has, color) => has
+      ? `<img class="avatar" style="border-color:${esc(color)}" src="/api/photo?s=${encodeURIComponent(S)}&name=${encodeURIComponent(name)}" alt="">`
+      : `<div class="avatar" style="border-color:${esc(color)}">${esc((name || "?").charAt(0).toUpperCase())}</div>`;
+    const pics = q => `<div class="duo">${pic(q.singer, q.photo, q.color)}${q.partner ? pic(q.partner, q.partnerPhoto, q.partnerColor) : ""}</div>`;
+    let h = "";
+    if (p.now) h += `<div class="card now ${isMe(p.now) ? "me" : ""}">
+        <div class="row"><span class="badge ready">cantando agora</span>${isMe(p.now) ? `<span class="you">é você!</span>` : ""}</div>
+        <div class="qrow" style="margin-top:8px">${pics(p.now)}
+        <div style="flex:1;min-width:0"><div class="title">${esc(p.now.title)}</div><div class="sec">${who(p.now)}</div></div></div></div>`;
+    h += `<div class="sec" style="font-weight:700;margin:14px 0 6px">Próximos</div>`;
+    h += p.next.length ? p.next.map((q, i) => `
+      <div class="card ${isMe(q) ? "me" : ""}"><div class="qrow">
+        <span class="pos">${i + 1}</span>${pics(q)}
+        <div style="flex:1;min-width:0"><div class="title">${esc(q.title)}</div>
+        <div class="sec">${who(q)}${q.playable ? "" : " · preparando"}</div></div>
+        ${isMe(q) ? `<span class="you">${q.ahead === 0 ? "a próxima" : "você"}</span>` : ""}
+      </div>${isMe(q) ? `<button type="button" class="link" data-out="${q.id}" data-t="${esc(q.title)}">Desistir desta música</button>` : ""}</div>`).join("") : `<p class="muted">Ninguém na fila. Peça uma música em Músicas.</p>`;
+    if (p.done.length) h += `<details ${histOpen ? "open" : ""} id="hist"><summary>Já cantaram (${p.done.length})</summary>` +
+      p.done.map(q => `<div class="card ${isMe(q) ? "me" : ""}"><div class="title">${esc(q.title)}</div><div class="sec">${who(q)}</div></div>`).join("") + `</details>`;
+    $("mine").innerHTML = h;
+    const d = $("hist"); if (d) d.addEventListener("toggle", () => { histOpen = d.open; });
   } catch (err) { say(err.message); }
 }
 
+$("mine").addEventListener("click", async (e) => {
+  const id = e.target.dataset.out; if (!id) return;
+  if (!confirm("Tirar \"" + e.target.dataset.t + "\" da fila?")) return;
+  try { await api("/api/withdraw", { name: me, id: Number(id) }); say("Pedido retirado da fila", true); }
+  catch (err) { say(err.message); }
+  loadMine(); checkTurn();
+});
+
 // ---- 4. ranking (atualiza a cada 10 s so enquanto esta tela esta aberta)
-let rankAll = false;
+let rankAll = false, rankLevel = "";     // rankLevel vazio: o nível em uso na TV
+// o mesmo sinal do ranking da TV: a nota vale, mas o microfone ouviu a caixa
+const SPEAKER = `<svg class="spk-i" width="20" height="20" viewBox="0 0 24 24" role="img" aria-label="com caixa de som"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 2.5h10a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2z M8.5 14.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z M12 6.8v.01"/></svg>`;
 async function loadRank() {
   try {
-    const list = await api("/api/ranking?s=" + encodeURIComponent(S) + (rankAll ? "&all=1" : ""));
+    const d = await api("/api/ranking?s=" + encodeURIComponent(S) + (rankAll ? "&all=1" : "") + "&level=" + rankLevel);
+    const list = d.rows, pick = $("rk-level");
+    pick.classList.toggle("hidden", !d.levels.length);
+    if (document.activeElement !== pick)
+      pick.innerHTML = [...d.levels.map(l => ({ key: l.key, label: "Nível " + l.label })), { key: "todos", label: "Todos os níveis juntos" }]
+        .map(l => `<option value="${esc(l.key)}" ${l.key === d.level ? "selected" : ""}>${esc(l.label)}</option>`).join("");
     const mine = (me || "").trim().toLowerCase();
     $("rank").innerHTML = list.length ? list.map(r => {
       const pic = r.photo
@@ -279,14 +621,257 @@ async function loadRank() {
         <div class="pos">${r.pos}º</div>${pic}
         <div class="grow"><div class="title">${esc(r.name)}</div>
           <div class="sec title" style="font-size:14px">${esc(r.song)} · ${r.runs} ${r.runs === 1 ? "vez" : "vezes"}</div></div>
-        <div class="pts">${Math.round(r.best)}</div></div>`;
-    }).join("") : `<p class="muted">${rankAll ? "Ninguém pontuou ainda." : "Ninguém pontuou nesta festa ainda. Seja a primeira pessoa!"}</p>`;
+        ${r.speaker ? SPEAKER : ""}<div class="pts">${Math.round(r.best)}</div></div>`;
+    }).join("") + (list.some(r => r.speaker) ? `<p class="spk">${SPEAKER}<span>cantada com o microfone ouvindo a caixa de som</span></p>` : "")
+      : `<p class="muted">${rankAll ? "Ninguém pontuou ainda." : "Ninguém pontuou nesta festa ainda. Seja a primeira pessoa!"}</p>`;
   } catch (err) { say(err.message); }
 }
 $("rk-party").addEventListener("click", () => { rankAll = false; $("rk-party").classList.add("on"); $("rk-all").classList.remove("on"); loadRank(); });
 $("rk-all").addEventListener("click", () => { rankAll = true; $("rk-all").classList.add("on"); $("rk-party").classList.remove("on"); loadRank(); });
 
-$("nav").addEventListener("click", (e) => { if (e.target.dataset.v) show(e.target.dataset.v); });
+$("rk-level").addEventListener("change", ev => { rankLevel = ev.target.value; ev.target.blur(); loadRank(); });
+
+$("rk-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const pin = $("rk-pin").value.trim();
+  if (!pin) { say("Digite o PIN."); return; }
+  if (!confirm("Zerar o ranking desta festa e o geral?")) return;
+  try {
+    const d = await api("/api/ranking/reset", { pin });
+    $("rk-pin").value = ""; $("rk-reset").open = false;
+    say(d.msg, true); loadRank();
+  } catch (err) { $("rk-pin").value = ""; say(err.message); }
+});
+
+// ---- 5. controle remoto (PIN uma vez por celular; o app guarda ate fechar)
+let ctlT = localStorage.getItem("karaoke.remote." + S) || "";
+const SCREEN = { library: "Biblioteca", queue: "Fila e QR", ranking: "Ranking", perform: "Música",
+                 result: "Nota", settings: "Ajustes", mic: "Teste de mic" };
+function ctlShow() {
+  $("ctl-lock").classList.toggle("hidden", !!ctlT);
+  $("ctl-on").classList.toggle("hidden", !ctlT);
+  if (ctlT && !$("ctl-who").value) $("ctl-who").value = me;
+}
+function ctlLock(msg) {
+  ctlT = ""; localStorage.removeItem("karaoke.remote." + S);
+  clearInterval(mineTimer); ctlShow(); if (msg) say(msg);
+}
+async function ctl(cmd, arg) {
+  try {
+    const d = await api("/api/remote", { t: ctlT, cmd, arg: arg || {} });
+    setTimeout(ctlState, 250);
+    return d;
+  } catch (err) { if (/PIN/.test(err.message)) ctlLock(err.message); else say(err.message); }
+  return null;
+}
+// Chamar outra pessoa com alguem cantando: a TV devolve a pergunta e so corta com o sim
+async function ctlCall(cmd, arg) {
+  let d = await ctl(cmd, { ...arg, asks: 1 });
+  while (d && d.ask) {
+    if (!confirm(d.ask.title + "\n\n" + d.ask.text)) return null;
+    d = await ctl(cmd, { ...arg, asks: 1, force: d.ask.id });
+  }
+  return d;
+}
+async function ctlState() {
+  try {
+    const st = await api("/api/remote/state?s=" + encodeURIComponent(S) + "&t=" + encodeURIComponent(ctlT));
+    const live = st.state === "playing" || st.state === "paused";
+    const label = { playing: "tocando", paused: "pausada", ready: "pronta para começar", loading: "carregando",
+                    finishing: "calculando a nota", finished: "terminou", empty: "nenhuma música", error: "com erro" }[st.state] || st.state;
+    const why = st.error ? `<div class="error" style="margin-top:4px">${esc(st.error)}</div>` : "";
+    $("ctl-tv").innerHTML = `<div class="sec" style="font-size:14px">Na TV: <b>${esc(SCREEN[st.screen] || st.screen)}</b></div>` +
+      (st.title ? `<div class="big title" style="margin-top:4px">${esc(st.title)}</div>
+        <div class="sec">${esc(st.singer)} · ${esc(label)}${live ? " · " + (mmss(st.time) || "0:00") + " de " + mmss(st.duration) : ""}</div>
+        ${live ? `<div class="bar"><div style="width:${st.duration ? 100 * st.time / st.duration : 0}%"></div></div>` : ""}${why}`
+        : why || `<div class="sec" style="margin-top:4px">Nenhuma música carregada</div>`) +
+      (st.next ? `<div class="muted" style="font-size:14px;margin-top:8px">A seguir: ${esc(st.next.singer)}${st.next.partner ? " & " + esc(st.next.partner) : ""} · ${esc(st.next.title)}</div>` : "");
+    const b = [];
+    if (st.state === "ready") b.push(`<button class="primary" data-c="start">Começar</button>`);
+    if (st.state === "playing") b.push(`<button class="primary" data-c="pause">Pausar</button>`);
+    if (st.state === "paused") b.push(`<button class="primary" data-c="resume">Continuar</button>`);
+    if (live) b.push(`<button class="cyan" data-c="finish">Encerrar e ver nota</button>`);
+    $("ctl-play").innerHTML = b.join("");
+    $("ctl-key").classList.toggle("hidden", st.state !== "ready");
+    $("ctl-keyv").textContent = "tom " + (st.key > 0 ? "+" : "") + st.key;
+    if (st.mix) { mixState = st.mix; mixBuild(); mixRender(); }
+  } catch (err) { if (/PIN/.test(err.message)) ctlLock(err.message); }
+}
+$("ctl-pinf").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pin = $("ctl-pin").value.trim();
+  if (!pin) { say("Digite o PIN."); $("ctl-pin").focus(); return; }
+  try {
+    const d = await api("/api/remote/unlock", { pin });
+    ctlT = d.t; localStorage.setItem("karaoke.remote." + S, ctlT);
+    $("ctl-pin").value = ""; show("ctl"); say("Controle liberado neste celular", true);
+  } catch (err) { say(err.message); }
+});
+$("v-ctl").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-c]"); if (!b) return;
+  const c = b.dataset.c;
+  if (c === "screen") ctl(c, { key: b.dataset.k });
+  else if (c === "key") ctl(c, { delta: Number(b.dataset.d) });
+  else if (c === "finish") { if (confirm("Encerrar a música agora e ver a nota?")) ctl(c); }
+  else if (c === "sing" || c === "queue") {
+    const name = $("ctl-who").value.trim();
+    if (!name) { say("Escreva quem vai cantar"); $("ctl-who").focus(); return; }
+    const arg = { song_id: Number(b.dataset.id), name, partner: $("ctl-who2").value.trim() };
+    b.disabled = true;                       // toque duplo: um pedido so
+    const d = c === "sing" ? await ctlCall(c, arg) : await ctl(c, arg);
+    if (d) say(c === "sing" ? "Carregando na TV…" : name + " entrou na fila", true);
+    setTimeout(() => { b.disabled = false; }, d ? 1500 : 0);
+  }
+  else if (c === "next") { b.disabled = true; await ctlCall(c); b.disabled = false; }
+  else ctl(c);
+});
+const CT_TABS = { "ct-quick": "ctl-quick", "ct-pad": "ctl-padv", "ct-mix": "ctl-mixv" };
+for (const id of Object.keys(CT_TABS))
+  $(id).addEventListener("click", () => {
+    for (const [t, pane] of Object.entries(CT_TABS)) {
+      $(t).classList.toggle("on", t === id);
+      $(pane).classList.toggle("hidden", t !== id);
+    }
+  });
+
+// ---- Mixagem: barras de mic e audio (as mesmas dos Ajustes da TV)
+const pct = v => Math.round(v * 100) + "%";
+const MIX = [
+  { sec: "Música" },
+  { k: "music", label: "Instrumental", min: 0, max: 1, step: 0.05, fmt: pct },
+  { k: "guide", label: "Guia vocal (a voz original, baixinho)", min: 0, max: 1, step: 0.05, fmt: pct,
+    note: "Se o microfone captar o fone, a nota pode subir sem a pessoa cantar." },
+  { sec: "Microfone na caixa" },
+  { sw: "monitorOn", label: "Retorno do microfone" },
+  { k: "monitor", label: "Volume do microfone (quanto você se ouve)", min: 0, max: 2, step: 0.05,
+    fmt: (v, m) => m.monitorOn ? pct(v) : "desligado", note: "100% é o normal; até 200% para se ouvir mais alto." },
+  { sw: "boostOn", label: "Reforço automático (microfone baixo)", needs: "monitorOn" },
+  { k: "echo", label: "Eco de estúdio", min: 0, max: 1, step: 0.05, needs: "monitorOn",
+    fmt: v => v <= 0 ? "sem eco" : pct(v) },
+  { k: "tune", label: "Afinador automático (auto tune)", min: 0, max: 1, step: 0.05, needs: "monitorOn",
+    fmt: v => v <= 0 ? "desligado" : pct(v) },
+  { sec: "Prévia na biblioteca" },
+  { sw: "previewOn", label: "Tocar trecho ao passar pela música" },
+  { k: "preview", label: "Volume da prévia", min: 0, max: 1, step: 0.05, needs: "previewOn", fmt: pct },
+  { sec: "Ajuste técnico do microfone" },
+  { k: "gate", label: "Limiar de silêncio (gate)", min: -70, max: -20, step: 1, fmt: v => Math.round(v) + " dB",
+    note: "Mais alto ignora mais barulho de fundo; alto demais corta voz baixa." },
+  { k: "latency", label: "Ajuste fino de latência", min: -150, max: 150, step: 5,
+    fmt: (v, m) => (v > 0 ? "+" : "") + Math.round(v) + " ms", note: "" },
+];
+let mixState = null;
+const mixTouch = {};          // barra mexida agora: o estado da TV nao a puxa de volta
+const mixSend = {};
+function mixBuild() {
+  if ($("ctl-mix").childElementCount) return;
+  $("ctl-mix").innerHTML = MIX.map(m => m.sec ? `<div class="sec mx-sec">${esc(m.sec)}</div>`
+    : m.sw ? `<div class="mx" id="mx-${m.sw}"><div class="top"><span>${esc(m.label)}</span>
+        <button type="button" class="tog" data-sw="${m.sw}">...</button></div></div>`
+    : `<div class="mx" id="mx-${m.k}"><div class="top"><span>${esc(m.label)}</span><b id="mxv-${m.k}"></b></div>
+        <input type="range" data-k="${m.k}" min="${m.min}" max="${m.max}" step="${m.step}" aria-label="${esc(m.label)}">
+        ${m.note !== undefined ? `<div class="note" id="mxn-${m.k}">${esc(m.note)}</div>` : ""}</div>`).join("");
+}
+function mixRender() {
+  const st = mixState; if (!st) return;
+  for (const m of MIX) {
+    if (m.sec) continue;
+    const box = $("mx-" + (m.k || m.sw));
+    box.classList.toggle("off", !!m.needs && !st[m.needs]);
+    if (m.sw) {
+      const b = box.querySelector("button");
+      b.classList.toggle("on", !!st[m.sw]); b.textContent = st[m.sw] ? "Ligado" : "Desligado";
+      b.disabled = !!m.needs && !st[m.needs];
+      continue;
+    }
+    const r = box.querySelector("input");
+    r.disabled = !!m.needs && !st[m.needs];
+    if (Date.now() - (mixTouch[m.k] || 0) > 1500) r.value = st[m.k];
+    $("mxv-" + m.k).textContent = m.fmt(Number(r.value), st);
+  }
+  if (st.latencyTotal !== undefined) $("mxn-latency").textContent = "Latência total compensada: " + Math.round(st.latencyTotal) + " ms";
+}
+async function mixPut(name, value) {
+  try { await api("/api/remote", { t: ctlT, cmd: "mix", arg: { name, value } }); }
+  catch (err) { if (/PIN/.test(err.message)) ctlLock(err.message); else say(err.message); }
+}
+$("ctl-mix").addEventListener("input", (e) => {
+  const k = e.target.dataset.k; if (!k) return;
+  const v = Number(e.target.value), m = MIX.find(x => x.k === k);
+  mixTouch[k] = Date.now();
+  if (mixState) { mixState[k] = v; if (k === "monitor") mixState.monitorOn = true; mixRender(); }
+  $("mxv-" + k).textContent = m.fmt(v, mixState || {});
+  // no maximo um envio a cada 150 ms por barra; o ultimo valor sempre vai
+  clearTimeout(mixSend[k]);
+  const last = mixSend[k + "@"] || 0, wait = Math.max(0, 150 - (Date.now() - last));
+  mixSend[k] = setTimeout(() => { mixSend[k + "@"] = Date.now(); mixPut(k, Number(e.target.value)); }, wait);
+});
+$("ctl-mix").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-sw]"); if (!b || !mixState) return;
+  const k = b.dataset.sw; mixState[k] = !mixState[k]; mixRender(); mixPut(k, mixState[k]);
+});
+let ctlQT = null;
+async function ctlSearch() {
+  try {
+    const list = await api("/api/songs?s=" + encodeURIComponent(S) + "&q=" + encodeURIComponent($("ctl-q").value));
+    const ok = list.filter(s => s.state === "ready").slice(0, 25);
+    $("ctl-songs").innerHTML = ok.length ? ok.map(s => `
+      <div class="card"><div class="title">${esc(s.title)}</div><div class="sec title">${esc(s.artist)}</div>
+        <div class="grid2" style="margin-bottom:0"><button class="primary" data-c="sing" data-id="${s.id}">Cantar agora</button>
+        <button class="cyan" data-c="queue" data-id="${s.id}">Pôr na fila</button></div></div>`).join("")
+      : `<p class="muted">Nada encontrado.</p>`;
+  } catch (err) { say(err.message); }
+}
+$("ctl-q").addEventListener("input", () => { clearTimeout(ctlQT); ctlQT = setTimeout(ctlSearch, 300); });
+$("ctl-q").addEventListener("focus", () => { if (!$("ctl-songs").innerHTML) ctlSearch(); });
+$("ctl-typef").addEventListener("submit", (e) => { e.preventDefault(); ctl("type", { text: $("ctl-text").value }); });
+
+// ---- 6. feedback
+const FB_HINT = { comentario: "O que você achou? O que faltou?", erro: "O que aconteceu? Em qual música ou tela?" };
+let fbKind = "comentario", fbId = "", fbNameSet = false;
+$("fb-text").placeholder = FB_HINT[fbKind];
+$("fb-kind").addEventListener("click", (e) => {
+  const k = e.target.dataset.k; if (!k) return;
+  fbKind = k; fbId = ""; $("fb-text").placeholder = FB_HINT[k];
+  for (const b of $("fb-kind").children) b.classList.toggle("on", b.dataset.k === k);
+});
+$("fb-text").addEventListener("input", () => { fbId = ""; });
+$("fb-name").addEventListener("input", () => { fbNameSet = true; fbId = ""; });      // quem apagou o nome continua sem ele
+$("fb-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!$("fb-text").value.trim()) { say("Escreva a mensagem antes de enviar"); $("fb-text").focus(); return; }
+  // o mesmo numero ate dar certo: tocar de novo depois de uma falha nao manda duas vezes
+  fbId = fbId || Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  $("fb-go").disabled = true;
+  try {
+    await api("/api/feedback", { id: fbId, kind: fbKind, text: $("fb-text").value, name: $("fb-name").value });
+    fbId = ""; $("fb-text").value = ""; $("fb-text").blur();
+    say("Mensagem enviada para quem organiza", true);
+  } catch (err) { say(err.message); }
+  $("fb-go").disabled = false;
+});
+function fbHide() { $("fb-list").innerHTML = ""; $("fb-pin").value = ""; $("fb-pinf").classList.remove("hidden"); }
+$("fb-box").addEventListener("toggle", () => { if (!$("fb-box").open) fbHide(); });
+$("fb-pinf").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pin = $("fb-pin").value.trim();
+  if (!pin) { say("Digite o PIN."); return; }
+  $("fb-pin").value = "";
+  try {
+    const rows = (await api("/api/feedback/list", { pin })).rows;
+    if (!$("fb-box").open) return;                    // fechou antes de a resposta chegar
+    const when = t => new Date(t * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const part = (title, list) => !list.length ? "" : `<div class="sec" style="font-weight:700;margin:14px 0 6px">${title} (${list.length})</div>` + list.map(r => `
+      <div class="card fb"><div class="row"><span class="badge ${r.kind === "erro" ? "error" : "ready"}">${r.kind === "erro" ? "erro" : "comentário"}</span>
+        <span class="muted" style="font-size:14px">${when(r.at)}</span></div>
+        <p>${esc(r.text)}</p><div class="sec" style="font-size:14px">${r.name ? esc(r.name) : "sem nome"}</div></div>`).join("");
+    $("fb-list").innerHTML = part("Nesta festa", rows.filter(r => r.thisParty)) + part("Festas anteriores", rows.filter(r => !r.thisParty))
+      || `<p class="muted">Ninguém escreveu ainda.</p>`;
+    $("fb-pinf").classList.add("hidden"); $("fb-pin").blur();
+  } catch (err) { say(err.message); }
+});
+
+$("nav").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.v) show(b.dataset.v); });
+$("hdr-change").addEventListener("click", () => show("join"));
 
 // ---- inicio: confere o codigo da festa
 (async () => {

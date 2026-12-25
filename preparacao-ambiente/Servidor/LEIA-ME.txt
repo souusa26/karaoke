@@ -1,0 +1,30 @@
+﻿SERVIDOR DO KARAOKE (ESTE DESKTOP)
+Os arquivos desta pasta sao atalhos: o servidor de verdade fica em
+E:\karaoke (karaoke-server, ambientes .venv-client e .venv-server, musicas,
+pacotes). Nao mova a pasta E:\karaoke.
+
+PRECISA ESTAR PRONTO NESTE DESKTOP (ja esta, conferido em 11/12/2026)
+  - E:\karaoke\.venv-client   roda o servidor
+  - E:\karaoke\.venv-server   prepara as musicas (separar voz, notas, letra)
+  - Tailscale instalado e conectado (endereco deste desktop: 100.108.152.23)
+
+USO NORMAL
+  1. Ligar servidor.bat              liga sem janela e mostra o endereco
+  3. Ver se o servidor esta no ar.bat   confere pelo endereco do Tailscale
+  2. Desligar servidor.bat           desliga
+
+UMA VEZ, PARA O NOTEBOOK CONSEGUIR ENTRAR (recomendado)
+  4. Ligar sozinho com o Windows (como administrador).bat
+     - cria a tarefa "Karaoke Servidor": liga o servidor ao entrar no Windows
+     - cria a regra de firewall "Karaoke Servidor (Tailscale)": libera a porta
+       8765 SO para enderecos do Tailscale (100.64.0.0/10)
+     Sem a regra de firewall, o Windows pode bloquear o notebook.
+  5. Desfazer ligar sozinho.bat      remove a tarefa e a regra
+
+ENQUANTO O NOTEBOOK ESTIVER USANDO
+  - Deixe o desktop ligado e sem suspender.
+  - A API do YouTube (E:\karaoke\API\api.exe, porta 8090) agora sobe junto
+    com o 1. Ligar servidor.bat e fecha junto com o 2. Desligar servidor.bat.
+
+SE ALGO FALHAR
+  Log do servidor: E:\karaoke\karaoke-server\logs\api.log

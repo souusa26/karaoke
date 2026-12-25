@@ -82,9 +82,16 @@ def download(url: str, dest: Path, timeout: int = 600) -> Path:
     tmp = dest.with_suffix(dest.suffix + ".part")
     h = {"User-Agent": USER_AGENT}
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r, \
-                open(tmp, "wb") as f:
-            shutil.copyfileobj(r, f, 1 << 16)
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+            with open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 16)
+            want = r.headers.get("Content-Length")
+        # lido em blocos, o urllib nao reclama se o outro lado fechar antes da hora:
+        # a musica cortada seguia para o preparo e virava pacote pela metade
+        got = tmp.stat().st_size
+        if want and want.isdigit() and got != int(want):
+            tmp.unlink(missing_ok=True)
+            raise NetError(f"download incompleto: chegaram {got} de {want} bytes")
     except urllib.error.HTTPError as e:
         raise NetError(f"HTTP {e.code} ao baixar") from e
     except (urllib.error.URLError, ssl.SSLError) as e:

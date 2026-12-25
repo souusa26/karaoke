@@ -1,14 +1,15 @@
 # Espinha dorsal do servidor
 
 Banco, fila de processamento e ingestão. Sem FastAPI ainda. Providers
-`internet_archive` (testado contra a API real em 10/12/2026) e `jamendo`
-(escrito pela documentação, não testado: falta `client_id`), com HTTP em
+`internet_archive` (testado contra a API real em 10/12/2026), `jamendo`
+(escrito pela documentação, não testado: falta `client_id`) e `youtube`
+(por uma API local em Go, ver abaixo), com HTTP em
 `providers/net.py`. Esta camada não executa Demucs nem CREPE: ela decide o que processar,
 em que ordem, e registra o que aconteceu.
 
 A separação é proposital. Com a fila entregando jobs em vez de executá-los,
 todo o escalonamento fica testável sem GPU, sem rede e sem Demucs instalado.
-`test_server.py` roda em segundos e cobre 46 verificações.
+`test_server.py` roda em segundos e cobre 69 verificações.
 
 ## API para o notebook (10/12/2026)
 
@@ -24,8 +25,13 @@ módulos do cliente (biblioteca, preparo, capas, busca). Escuta só em
 | `instalar-inicio-automatico.ps1` | Como administrador: tarefa "Karaoke Servidor" no logon e regra de firewall só para 100.64.0.0/10. `-Remover` desfaz |
 
 Log em `logs/api.log`. Rotas: `/api/health`, `/api/state`, `/api/rpc` (lista
-fechada de métodos), arquivos da música (`?flac=1`), preparo, upload, busca,
-download e capas.
+fechada de métodos), arquivos da música (`?fmt=ogg`; `?flac=1` para notebook com
+versão antiga), preparo, upload, busca, download e capas.
+
+O áudio comprimido fica em `data/transfer`, um por música. Pode ser apagado: o
+servidor refaz quando alguém pede. Pedido de alteração vindo de página aberta no
+navegador é recusado (403); o app não é afetado. O banco ganha uma cópia por dia
+de uso em `karaoke-client/data/backup`.
 
 ## Arquivos
 
@@ -81,6 +87,19 @@ bom, porque trocar tag correta por palpite irrita mais do que ajuda.
 
 **Fonte quebrada não derruba a busca.** Jamendo fora do ar não pode impedir
 alguém de achar o que já está na biblioteca local.
+
+**YouTube por API local (11/12/2026, decisão do usuário).** `providers/youtube.py`
+não fala com o YouTube: chama a
+[api-golang-music-download-youtube](https://github.com/marcosoleniuk/api-golang-music-download-youtube)
+rodando na mesma máquina (`/search`, `/convert?format=mp3`, `/download/...`).
+A chave do Google fica só nessa API (variável `API_KEY_YOUTUBE`); o karaokê
+guarda apenas o endereço, em Configurações > Músicas (`youtube_api` no
+settings.json) ou `api.py --youtube URL`. Sem endereço, a fonte não busca. A
+API não informa licença: todo resultado sai com `may_fetch=True` e licença
+`"YouTube (licenca nao verificada, uso pessoal)"`, por escolha explícita do
+usuário. O áudio é MP3 recomprimido, pior para o Demucs que o FLAC do Jamendo.
+Cada busca custa cerca de 100 unidades mais 1 por resultado da cota gratuita
+de 10.000/dia; por isso o limite de 15 resultados.
 
 **A normalização avisa sobre qualidade da fonte.** MP3 abaixo de 160kbps gera
 alerta na importação, porque o Demucs em fonte comprimida deixa resíduo de voz

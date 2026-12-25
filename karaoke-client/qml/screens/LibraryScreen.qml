@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtMultimedia
+import QtQuick.Effects
 import "../theme"
 import "../components"
 
@@ -23,23 +24,43 @@ Item {
     onVisibleChanged: if (!visible) { preview.stop(); selectedId = -1 }
     Connections {
         target: perform
-        function onStateChanged() { if (perform.state !== "idle") { preview.stop(); root.selectedId = -1 } }
+        // so quando o karaoke vai mesmo tocar; carregar a proxima da fila em
+        // segundo plano nao corta a previa (antes comparava com "idle", estado
+        // que nao existe, e qualquer mudanca cortava)
+        function onStateChanged() { if (perform.state === "playing") { preview.stop(); root.selectedId = -1 } }
     }
 
     // ---- previa: instrumental e voz juntos (= a musica original), a partir
-    // de 30% da musica, no volume da barra. Toca no dispositivo padrao do Windows.
+    // de 30% da musica, no volume da barra. Toca no mesmo fone do karaoke
+    // (Configuracoes > Microfone > Saida); se ele nao aparecer para o Qt, no
+    // padrao do Windows.
     Item {
         id: preview
         property int songId: -1
         readonly property bool playing: inst.playbackState === MediaPlayer.PlayingState
         readonly property bool loading: songId >= 0 && !playing
-        readonly property real vol: QtAudio.convertVolume(app.previewVolume, QtAudio.LogarithmicVolumeScale, QtAudio.LinearVolumeScale)
+        // curva suave: 50% na barra = metade do volume percebido, sem o
+        // afundamento da escala logaritmica (50% virava 15% e mal se ouvia)
+        property real gain: 1.0      // volume nivelado da musica (loudness.json)
+        readonly property real vol: Math.min(1.0, app.previewVolume * app.previewVolume * gain)
+        property string error: ""
+        readonly property var device: {
+            var want = audio.outputName
+            var outs = mediaDevices.audioOutputs
+            for (var i = 0; i < outs.length; i++)
+                if (want !== "" && (outs[i].description === want || want.indexOf(outs[i].description) === 0 || outs[i].description.indexOf(want) === 0))
+                    return outs[i]
+            return mediaDevices.defaultAudioOutput
+        }
+        MediaDevices { id: mediaDevices }
         function play(s) {
             stop()
             if (!app.previewEnabled || app.previewVolume <= 0) return
             var src = app.previewSources(s.id, s.dir)
             if (!src.inst) return
             songId = s.id
+            error = ""
+            gain = src.gain || 1.0
             inst.source = src.inst
             voc.source = src.voc
         }
@@ -57,13 +78,15 @@ Item {
         }
         MediaPlayer {
             id: inst
-            audioOutput: AudioOutput { volume: preview.vol }
+            audioOutput: AudioOutput { volume: preview.vol; device: preview.device }
             onMediaStatusChanged: preview.tryStart()
+            onErrorOccurred: preview.error = "não consegui tocar"
         }
         MediaPlayer {
             id: voc
-            audioOutput: AudioOutput { volume: preview.vol }
+            audioOutput: AudioOutput { volume: preview.vol; device: preview.device }
             onMediaStatusChanged: preview.tryStart()
+            onErrorOccurred: preview.error = "não consegui tocar"
         }
     }
 
@@ -81,8 +104,8 @@ Item {
     // estado da letra em uma frase curta ("" = nada a dizer)
     function lyricNote(s) {
         var j = s.lyricsJob || {}
-        if (j.state === "running" || j.state === "pending") return "refazendo a letra..."
-        if (j.state === "failed") return "letra: falhou ao refazer"
+        if (j.state === "running" || j.state === "pending") return (j.stage || "refazendo a letra") + "..."
+        if (j.state === "failed") return j.stage === "medindo as sílabas" ? "sílabas: falhou" : "letra: falhou ao refazer"
         if (!s.hasLyrics) return ""
         var st = s.lyricsStatus || {}
         if (!st.version || st.version < 2) return "letra não conferida (refaça)"
@@ -104,7 +127,7 @@ Item {
         anchors { fill: parent; margins: Theme.s6 }
         spacing: Theme.s4
 
-        // ---- topo: titulo, quem canta, manutencao
+        // ---- topo: titulo e quem canta (manutencao: Configuracoes > Musicas)
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.s4
@@ -134,12 +157,6 @@ Item {
                     border.width: singerField.activeFocus ? 2 : 1
                     border.color: singerField.activeFocus ? Theme.neonMagenta : Theme.withAlpha(Theme.textMuted, 0.6)
                 }
-            }
-            NeonButton { text: "Atualizar biblioteca"; accent: Theme.neonCyan; onClicked: app.rescan() }
-            NeonButton {
-                text: "Melhorar qualidade"
-                accent: Theme.neonViolet
-                enabled: false   // htdemucs_ft em lote: e trabalho do servidor (Fase 6 com API)
             }
         }
 
@@ -172,10 +189,10 @@ Item {
                 implicitWidth: 40; implicitHeight: 40; radius: 20
                 color: spk.containsMouse ? Theme.bgElevated : "transparent"
                 border.color: app.previewEnabled ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6)
-                Text {
+                Icon {
                     anchors.centerIn: parent
-                    text: app.previewEnabled && app.previewVolume > 0 ? "🔊" : "🔇"
-                    font.pixelSize: 18
+                    name: app.previewEnabled && app.previewVolume > 0 ? "volume" : "volume-off"
+                    size: 20
                     color: Theme.textPrimary
                 }
                 MouseArea {
@@ -198,42 +215,88 @@ Item {
             Item { visible: !root.web; implicitWidth: Theme.s4 }
             // blocos ou lista
             Repeater {
-                model: root.web ? [] : [{ k: "grid", t: "▦  Blocos" }, { k: "list", t: "☰  Lista" }]
+                model: root.web ? [] : [{ k: "grid", i: "grid", t: "Blocos" }, { k: "list", i: "list", t: "Lista" }]
                 delegate: Rectangle {
                     id: vb
                     required property var modelData
                     readonly property bool on: app.libraryView === modelData.k
-                    implicitWidth: vt.implicitWidth + Theme.s6
+                    implicitWidth: vrow.implicitWidth + Theme.s6
                     implicitHeight: 40
                     radius: Theme.radiusPill
                     color: on ? Theme.neonViolet : (vm.containsMouse ? Theme.bgElevated : "transparent")
                     border.color: on ? Theme.neonViolet : Theme.withAlpha(Theme.textMuted, 0.6)
-                    Text { id: vt; anchors.centerIn: parent; text: vb.modelData.t; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: Typography.body; font.weight: Font.DemiBold }
+                    Row {
+                        id: vrow
+                        anchors.centerIn: parent
+                        spacing: Theme.s2
+                        Icon { anchors.verticalCenter: parent.verticalCenter; name: vb.modelData.i; size: 16; color: Theme.textPrimary }
+                        Text { text: vb.modelData.t; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: Typography.body; font.weight: Font.DemiBold }
+                    }
                     MouseArea { id: vm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.setLibraryView(vb.modelData.k) }
                 }
             }
         }
 
-        // ---- busca unica
-        TextField {
-            id: searchField
+        // ---- busca unica e, ao lado, a ordem das musicas
+        RowLayout {
             Layout.fillWidth: true
-            implicitHeight: 52
-            placeholderText: root.web ? "Nome da música ou artista, e Enter para buscar na internet"
-                                      : "Buscar por título ou artista"
-            color: Theme.textPrimary
-            placeholderTextColor: Theme.textMuted
-            font.family: Typography.text
-            font.pixelSize: 18
-            leftPadding: Theme.s5
-            onTextChanged: if (!root.web) searchDelay.restart()
-            onAccepted: if (root.web) app.remoteSearch(text)
-            Timer { id: searchDelay; interval: 150; onTriggered: app.search(searchField.text) }
-            background: Rectangle {
-                radius: Theme.radiusPill
-                color: Theme.bgSurface
-                border.width: searchField.activeFocus ? 2 : 1
-                border.color: searchField.activeFocus ? Theme.neonMagenta : Theme.bgElevated
+            spacing: Theme.s2
+            TextField {
+                id: searchField
+                Layout.fillWidth: true
+                implicitHeight: 52
+                placeholderText: root.web ? "Nome da música ou artista, e Enter para buscar na internet"
+                                          : "Buscar por título ou artista"
+                color: Theme.textPrimary
+                placeholderTextColor: Theme.textMuted
+                font.family: Typography.text
+                font.pixelSize: 18
+                leftPadding: Theme.s5
+                onTextChanged: if (!root.web) searchDelay.restart()
+                onAccepted: if (root.web) app.remoteSearch(text)
+                Timer { id: searchDelay; interval: 150; onTriggered: app.search(searchField.text) }
+                background: Rectangle {
+                    radius: Theme.radiusPill
+                    color: Theme.bgSurface
+                    border.width: searchField.activeFocus ? 2 : 1
+                    border.color: searchField.activeFocus ? Theme.neonMagenta : Theme.bgElevated
+                }
+            }
+            Text {
+                visible: !root.web
+                Layout.leftMargin: Theme.s3
+                text: "Ordenar por"
+                color: Theme.textSecondary
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            Repeater {
+                model: root.web ? [] : [{ k: "artist", t: "Artista" }, { k: "title", t: "Título" }, { k: "recent", t: "Recentes" }]
+                delegate: Rectangle {
+                    id: ob
+                    objectName: "orderButton"
+                    required property var modelData
+                    readonly property bool on: app.libraryOrder === modelData.k
+                    signal clicked()
+                    onClicked: app.setLibraryOrder(modelData.k)
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                    activeFocusOnTab: true          // as setas do celular chegam aqui
+                    implicitWidth: ot.implicitWidth + Theme.s6
+                    implicitHeight: 40
+                    radius: Theme.radiusPill
+                    color: on ? Theme.neonViolet : (om.containsMouse ? Theme.bgElevated : "transparent")
+                    border.color: on ? Theme.neonViolet : Theme.withAlpha(Theme.textMuted, 0.6)
+                    Rectangle {
+                        anchors { fill: parent; margins: -4 }
+                        radius: Theme.radiusPill
+                        color: "transparent"
+                        border { color: Theme.textPrimary; width: 3 }
+                        visible: ob.activeFocus
+                    }
+                    Text { id: ot; anchors.centerIn: parent; text: ob.modelData.t; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: Typography.body; font.weight: Font.DemiBold }
+                    MouseArea { id: om; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ob.clicked() }
+                }
             }
         }
         Text {
@@ -241,7 +304,7 @@ Item {
             wrapMode: Text.WordWrap
             text: root.web
                   ? (app.remoteBusy ? "Buscando..." : app.remoteNote)
-                    + ". Só música com licença livre (domínio público ou Creative Commons). Ao baixar, o app separa a voz, sincroniza a letra e busca a capa sozinho."
+                    + ". Busca no YouTube e baixa em MP3. Ao baixar, o app separa a voz, sincroniza a letra e busca a capa sozinho."
                   : (app.canPrepare
                      ? "Arraste arquivos de áudio para a janela para preparar."
                      : "Esta máquina não tem o ambiente do servidor: arquivos arrastados ficam em " + app.inboxDir + " até serem preparados.")
@@ -261,7 +324,7 @@ Item {
             clip: true
             spacing: Theme.s2
             model: app.remoteResults
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: NeonScrollBar { area: remoteList }
             delegate: Rectangle {
                 id: rr
                 required property var modelData
@@ -277,9 +340,10 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { Layout.fillWidth: true; text: rr.r.title; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: 18; font.weight: Font.Bold; elide: Text.ElideRight }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: rr.r.title; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: 18; font.weight: Font.Bold; elide: Text.ElideRight }
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: (rr.r.artist || "artista não informado") + "   ·   " + (rr.r.duration > 0 ? root.mmss(rr.r.duration) + "   ·   " : "")
                                   + rr.r.source + "   ·   " + rr.r.license
                             color: Theme.textSecondary; font.family: Typography.text; font.pixelSize: Typography.caption; elide: Text.ElideRight
@@ -314,7 +378,10 @@ Item {
         Text {
             Layout.alignment: Qt.AlignHCenter
             visible: root.web && remoteList.count === 0
-            text: app.remoteBusy ? "Buscando..." : app.remoteQuery !== "" ? "Nada encontrado para \"" + app.remoteQuery + "\" nas fontes livres" : "Digite o nome e aperte Enter"
+            textFormat: Text.PlainText
+            text: app.remoteBusy ? "Buscando..."
+                  : app.remoteError !== "" ? app.remoteError
+                  : app.remoteQuery !== "" ? "Nada encontrado para \"" + app.remoteQuery + "\" nas fontes livres" : "Digite o nome e aperte Enter"
             color: Theme.textSecondary
             font.family: Typography.text
             font.pixelSize: 18
@@ -327,10 +394,10 @@ Item {
             Layout.fillHeight: true
             clip: true
             readonly property int cols: Math.max(1, Math.floor(width / 330))
-            cellWidth: width / cols
-            cellHeight: 360
+            cellWidth: (width - Theme.s3) / cols        // sobra a faixa da barra de rolagem
+            cellHeight: 430
             model: app.songs
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: NeonScrollBar { area: grid }
 
             delegate: Item {
                 id: cell
@@ -352,6 +419,19 @@ Item {
                     // clicar no cartao (fora dos botoes) escolhe a musica e toca a previa
                     MouseArea { anchors.fill: parent; cursorShape: cell.s.state === "ready" ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: root.select(cell.s) }
 
+                    // forma do banner: cantos de cima arredondados como o cartao, base reta.
+                    // Fica fora do banner (mascara precisa ser irma, nao filha).
+                    Item {
+                        id: bannerMask
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                        height: 180
+                        visible: false
+                        layer.enabled: true
+                        Rectangle { anchors.fill: parent; radius: Theme.radiusLg; color: "black" }
+                        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                    height: Theme.radiusLg; color: "black" }
+                    }
+
                     ColumnLayout {
                         anchors.fill: parent
                         spacing: 0
@@ -359,39 +439,52 @@ Item {
                         // banner
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 140
-                            radius: Theme.radiusLg
-                            clip: true
+                            Layout.preferredHeight: 180
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: bannerMask
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin: 1.0
+                            }
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: Qt.hsva(root.hue(cell.s.title) / 360, 0.75, 0.55, 1) }
                                 GradientStop { position: 1; color: Qt.hsva(((root.hue(cell.s.title) + 70) % 360) / 360, 0.8, 0.25, 1) }
                             }
+                            // fundo: a propria capa em 48 px ampliada (fica desfocada) e escurecida
+                            Image {
+                                anchors.fill: parent
+                                source: cell.s.banner || ""
+                                visible: cover.visible
+                                fillMode: Image.PreserveAspectCrop
+                                sourceSize.width: 48
+                                smooth: true
+                                asynchronous: true
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: cover.visible
+                                color: Theme.withAlpha(Theme.bgDeep, 0.6)
+                            }
+                            // a capa inteira, sem cortar (capas de album sao quadradas)
                             Image {
                                 id: cover
                                 anchors.fill: parent
+                                anchors.margins: Theme.s2
                                 source: cell.s.banner || ""
                                 visible: status === Image.Ready
-                                fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 640
+                                fillMode: Image.PreserveAspectFit
+                                sourceSize.height: 360
+                                smooth: true
                                 asynchronous: true
-                                // so os cantos de cima arredondados: o cartao ja recorta
                             }
-                            Rectangle {
-                                // escurece a base para o selo e o titulo lerem sobre qualquer capa
-                                anchors.fill: parent
-                                visible: cover.visible
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: Theme.withAlpha(Theme.bgDeep, 0.0) }
-                                    GradientStop { position: 1.0; color: Theme.withAlpha(Theme.bgDeep, 0.55) }
-                                }
-                            }
-                            Text {
+                            Icon {
                                 visible: !cover.visible
                                 anchors { left: parent.left; bottom: parent.bottom; margins: Theme.s4 }
-                                text: "♫"
+                                name: "music"
                                 color: Theme.withAlpha(Theme.textPrimary, 0.5)
-                                font.pixelSize: 40
+                                size: 40
                             }
                             // previa tocando
                             Rectangle {
@@ -403,7 +496,7 @@ Item {
                                 Text {
                                     id: pvt
                                     anchors.centerIn: parent
-                                    text: preview.playing ? "♪ tocando a prévia" : "carregando a prévia..."
+                                    text: preview.error !== "" ? "prévia: " + preview.error : preview.playing ? "tocando a prévia" : "carregando a prévia..."
                                     color: Theme.neonCyan
                                     font.family: Typography.text
                                     font.pixelSize: Typography.caption
@@ -412,8 +505,9 @@ Item {
                             }
                             StateBadge {
                                 anchors { right: parent.right; top: parent.top; margins: Theme.s3 }
-                                state: cell.s.state
-                                text: cell.s.state === "ready" ? (cell.s.hasLyrics ? "pronta" : "cantável")
+                                state: cell.s.needsNet ? "idle" : cell.s.state === "ready" && !cell.s.hasLyrics ? "working" : cell.s.state   // sem letra: ambar
+                                text: cell.s.needsNet ? "só com internet"
+                                    : cell.s.state === "ready" ? (cell.s.hasLyrics ? "pronta" : "sem letra")
                                     : cell.s.state === "working" ? "processando " + Math.round(cell.s.fraction * 100) + "%"
                                     : cell.s.state === "error" ? "falhou" : "não preparada"
                             }
@@ -426,6 +520,7 @@ Item {
                             spacing: Theme.s1
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: cell.s.title
                                 color: Theme.textPrimary
                                 font.family: Typography.text
@@ -437,6 +532,7 @@ Item {
                             }
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: cell.s.artist || (cell.s.state === "ready" ? "" : "arquivo em musicas/")
                                 color: Theme.textSecondary
                                 font.family: Typography.text
@@ -447,7 +543,6 @@ Item {
                                 Layout.fillWidth: true
                                 visible: cell.s.state === "ready"
                                 text: root.mmss(cell.s.duration) + "   ·   " + root.rangeLabel(cell.s.range)
-                                      + (cell.s.hasLyrics ? "" : "   ·   sem letra")
                                 color: Theme.textMuted
                                 font.family: Typography.text
                                 font.pixelSize: Typography.caption
@@ -478,11 +573,12 @@ Item {
                                         Behavior on width { NumberAnimation { duration: Theme.smooth } }
                                     }
                                 }
-                                Text { text: cell.s.stage || ""; color: Theme.neonAmber; font.family: Typography.text; font.pixelSize: Typography.caption }
+                                Text { textFormat: Text.PlainText; text: cell.s.stage || ""; color: Theme.neonAmber; font.family: Typography.text; font.pixelSize: Typography.caption }
                             }
                             Text {
                                 Layout.fillWidth: true
                                 visible: cell.s.state === "error"
+                                textFormat: Text.PlainText
                                 text: cell.s.error
                                 color: Theme.neonRed
                                 font.family: Typography.mono
@@ -498,6 +594,7 @@ Item {
                                 spacing: Theme.s2
                                 NeonButton {
                                     visible: cell.s.state === "ready"
+                                    enabled: !cell.s.needsNet
                                     primary: true
                                     text: "Cantar agora"
                                     onClicked: whoDialog.ask(cell.s.id, cell.s.title, false)
@@ -508,9 +605,21 @@ Item {
                                     text: "Pôr na fila"
                                     onClicked: whoDialog.ask(cell.s.id, cell.s.title, true)
                                 }
-                                Item { Layout.fillWidth: true; visible: cell.s.state === "ready" }
+                                NeonButton {
+                                    visible: cell.s.state === "idle" || cell.s.state === "error"
+                                    enabled: app.canPrepare
+                                    accent: cell.s.state === "error" ? Theme.neonRed : Theme.neonAmber
+                                    text: cell.s.state === "error" ? "Tentar de novo" : "Preparar"
+                                    onClicked: app.prepare(cell.s.source)
+                                }
+                            }
+                            // acoes discretas numa linha propria: nao empurram os botoes
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: Theme.s2
+                                visible: cell.s.state === "ready"
+                                spacing: Theme.s4
                                 Text {
-                                    visible: cell.s.state === "ready"
                                     text: "Letra"
                                     color: lyHover.hovered ? Theme.neonCyan : Theme.textMuted
                                     font.family: Typography.text
@@ -519,9 +628,29 @@ Item {
                                     HoverHandler { id: lyHover; cursorShape: Qt.PointingHandCursor }
                                     MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: lyricsDialog.ask(cell.s) }
                                 }
+                                // letra passando silaba por silaba (mede o tempo de cada silaba na voz)
+                                Text {
+                                    visible: cell.s.hasLyrics
+                                    text: (cell.s.lyricsStatus || {}).syllables ? "Sílabas: ativas" : "Sílabas"
+                                    color: syHover.hovered ? Theme.neonCyan
+                                         : (cell.s.lyricsStatus || {}).syllables ? Theme.neonViolet : Theme.textMuted
+                                    font.family: Typography.text
+                                    font.pixelSize: Typography.caption
+                                    font.underline: syHover.hovered
+                                    HoverHandler { id: syHover; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: app.syllablesFor(cell.s.id) }
+                                }
+                                Text {
+                                    text: "Renomear"
+                                    color: rnHover.hovered ? Theme.neonCyan : Theme.textMuted
+                                    font.family: Typography.text
+                                    font.pixelSize: Typography.caption
+                                    font.underline: rnHover.hovered
+                                    HoverHandler { id: rnHover; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: renameDialog.ask(cell.s) }
+                                }
                                 // remover: discreto, pede PIN
                                 Text {
-                                    visible: cell.s.state === "ready"
                                     text: "Remover"
                                     color: rmHover.hovered ? Theme.neonRed : Theme.textMuted
                                     font.family: Typography.text
@@ -530,13 +659,7 @@ Item {
                                     HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                                     MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: removeDialog.ask(cell.s.id, cell.s.title) }
                                 }
-                                NeonButton {
-                                    visible: cell.s.state === "idle" || cell.s.state === "error"
-                                    enabled: app.canPrepare
-                                    accent: cell.s.state === "error" ? Theme.neonRed : Theme.neonAmber
-                                    text: cell.s.state === "error" ? "Tentar de novo" : "Preparar"
-                                    onClicked: app.prepare(cell.s.source)
-                                }
+                                Item { Layout.fillWidth: true }
                             }
                         }
                     }
@@ -553,7 +676,7 @@ Item {
             clip: true
             spacing: Theme.s2
             model: app.songs
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: NeonScrollBar { area: list }
             delegate: Rectangle {
                 id: lr
                 required property var modelData
@@ -576,34 +699,36 @@ Item {
                         clip: true
                         color: Qt.hsva(root.hue(lr.s.title) / 360, 0.7, 0.45, 1)
                         Image { id: lcov; anchors.fill: parent; source: lr.s.banner || ""; visible: status === Image.Ready; fillMode: Image.PreserveAspectCrop; sourceSize.width: 120; asynchronous: true }
-                        Text { anchors.centerIn: parent; visible: !lcov.visible; text: "♫"; color: Theme.withAlpha(Theme.textPrimary, 0.5); font.pixelSize: 24 }
+                        Icon { anchors.centerIn: parent; visible: !lcov.visible; name: "music"; color: Theme.withAlpha(Theme.textPrimary, 0.5); size: 24 }
                         Rectangle {
                             anchors.fill: parent
                             visible: lr.sel && app.previewEnabled
                             color: Theme.withAlpha(Theme.bgDeep, 0.6)
-                            Text { anchors.centerIn: parent; text: preview.playing ? "♪" : "…"; color: Theme.neonCyan; font.pixelSize: 28; font.weight: Font.Black }
+                            Icon { anchors.centerIn: parent; name: preview.playing ? "volume" : "music"; color: Theme.neonCyan; size: 26; opacity: preview.playing ? 1 : 0.6 }
                         }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { Layout.fillWidth: true; text: lr.s.title; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: 18; font.weight: Font.Bold; elide: Text.ElideRight }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: lr.s.title; color: Theme.textPrimary; font.family: Typography.text; font.pixelSize: 18; font.weight: Font.Bold; elide: Text.ElideRight }
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: (lr.s.artist || (lr.s.state === "ready" ? "" : "arquivo em musicas/"))
-                                  + (lr.s.state === "ready" ? "   ·   " + root.mmss(lr.s.duration) + "   ·   " + root.rangeLabel(lr.s.range) + (lr.s.hasLyrics ? "" : "   ·   sem letra") : "")
+                                  + (lr.s.state === "ready" ? "   ·   " + root.mmss(lr.s.duration) + "   ·   " + root.rangeLabel(lr.s.range) : "")
                                   + (lr.s.state === "ready" && root.lyricNote(lr.s) !== "" ? "   ·   " + root.lyricNote(lr.s) : "")
                             color: lr.s.state === "ready" && root.lyricWarn(lr.s) ? Theme.neonAmber : Theme.textSecondary
                             font.family: Typography.text; font.pixelSize: Typography.caption; elide: Text.ElideRight
                         }
                     }
                     StateBadge {
-                        state: lr.s.state
-                        text: lr.s.state === "ready" ? (lr.s.hasLyrics ? "pronta" : "cantável")
+                        state: lr.s.needsNet ? "idle" : lr.s.state === "ready" && !lr.s.hasLyrics ? "working" : lr.s.state   // sem letra: ambar
+                        text: lr.s.needsNet ? "só com internet"
+                            : lr.s.state === "ready" ? (lr.s.hasLyrics ? "pronta" : "sem letra")
                             : lr.s.state === "working" ? "processando " + Math.round(lr.s.fraction * 100) + "%"
                             : lr.s.state === "error" ? "falhou" : "não preparada"
                     }
-                    NeonButton { visible: lr.s.state === "ready"; primary: true; text: "Cantar agora"; onClicked: whoDialog.ask(lr.s.id, lr.s.title, false) }
+                    NeonButton { visible: lr.s.state === "ready"; enabled: !lr.s.needsNet; primary: true; text: "Cantar agora"; onClicked: whoDialog.ask(lr.s.id, lr.s.title, false) }
                     NeonButton { visible: lr.s.state === "ready"; accent: Theme.neonCyan; text: "Pôr na fila"; onClicked: whoDialog.ask(lr.s.id, lr.s.title, true) }
                     Text {
                         visible: lr.s.state === "ready"
@@ -613,6 +738,25 @@ Item {
                         font.pixelSize: Typography.caption
                         font.underline: lly.containsMouse
                         MouseArea { id: lly; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lyricsDialog.ask(lr.s) }
+                    }
+                    Text {
+                        visible: lr.s.state === "ready" && lr.s.hasLyrics
+                        text: (lr.s.lyricsStatus || {}).syllables ? "Sílabas: ativas" : "Sílabas"
+                        color: lsy.containsMouse ? Theme.neonCyan
+                             : (lr.s.lyricsStatus || {}).syllables ? Theme.neonViolet : Theme.textMuted
+                        font.family: Typography.text
+                        font.pixelSize: Typography.caption
+                        font.underline: lsy.containsMouse
+                        MouseArea { id: lsy; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.syllablesFor(lr.s.id) }
+                    }
+                    Text {
+                        visible: lr.s.state === "ready"
+                        text: "Renomear"
+                        color: lrn.containsMouse ? Theme.neonCyan : Theme.textMuted
+                        font.family: Typography.text
+                        font.pixelSize: Typography.caption
+                        font.underline: lrn.containsMouse
+                        MouseArea { id: lrn; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: renameDialog.ask(lr.s) }
                     }
                     Text {
                         visible: lr.s.state === "ready"
@@ -636,11 +780,123 @@ Item {
 
         Text {
             Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
             visible: !root.web && grid.count === 0
-            text: app.query !== "" ? "Nada encontrado para \"" + app.query + "\"" : "Biblioteca vazia"
+            textFormat: Text.PlainText
+            text: app.query !== "" ? "Nada encontrado para \"" + app.query + "\""
+                  : "Biblioteca vazia. Se já copiou músicas para a pasta, use Atualizar biblioteca em Configurações > Músicas"
             color: Theme.textSecondary
             font.family: Typography.text
             font.pixelSize: 18
+        }
+    }
+
+    // ================= renomear musica: titulo, artista e PIN
+    Popup {
+        id: renameDialog
+        objectName: "renameDialog"
+        property int songId: -1
+        property string error: ""
+        function ask(s) {
+            songId = s.id; error = ""; rnPin.text = ""
+            rnTitle.text = s.title || ""; rnArtist.text = s.artist || ""
+            open(); rnTitle.forceActiveFocus(); rnTitle.selectAll()
+        }
+        function confirm() {
+            if (rnTitle.text.trim() === "") { error = "Escreva o nome da música."; rnTitle.forceActiveFocus(); return }
+            var msg = app.renameSong(songId, rnTitle.text, rnArtist.text, rnPin.text)
+            if (msg === "") close()
+            else { error = msg; rnPin.text = ""; rnPin.forceActiveFocus() }
+        }
+        anchors.centerIn: parent
+        width: 560
+        modal: true
+        focus: true
+        padding: Theme.s6
+        background: Rectangle { radius: Theme.radiusLg; color: Theme.bgSurface; border.color: Theme.neonCyan; border.width: 1 }
+        Overlay.modal: Rectangle { color: Theme.withAlpha(Theme.bgDeep, 0.75) }
+        contentItem: ColumnLayout {
+            spacing: Theme.s3
+            Text {
+                Layout.fillWidth: true
+                text: "Renomear música"
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 20
+                font.weight: Font.Bold
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "O novo nome aparece na biblioteca, na fila, no ranking e na página do celular. Precisa do PIN."
+                color: Theme.textSecondary
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            Text { text: "Nome da música"; color: Theme.textSecondary; font.family: Typography.text; font.pixelSize: Typography.caption }
+            TextField {
+                id: rnTitle
+                Layout.fillWidth: true
+                implicitHeight: 48
+                maximumLength: 120
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 18
+                onAccepted: rnArtist.forceActiveFocus()
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.bgElevated
+                    border.width: rnTitle.activeFocus ? 2 : 1
+                    border.color: rnTitle.activeFocus ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6) }
+            }
+            Text { text: "Artista (opcional)"; color: Theme.textSecondary; font.family: Typography.text; font.pixelSize: Typography.caption }
+            TextField {
+                id: rnArtist
+                Layout.fillWidth: true
+                implicitHeight: 48
+                maximumLength: 120
+                color: Theme.textPrimary
+                font.family: Typography.text
+                font.pixelSize: 18
+                onAccepted: rnPin.forceActiveFocus()
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.bgElevated
+                    border.width: rnArtist.activeFocus ? 2 : 1
+                    border.color: rnArtist.activeFocus ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6) }
+            }
+            TextField {
+                id: rnPin
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.s2
+                implicitHeight: 48
+                placeholderText: "PIN"
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: RegularExpressionValidator { regularExpression: /[0-9]{0,8}/ }
+                color: Theme.textPrimary
+                placeholderTextColor: Theme.textMuted
+                font.family: Typography.mono
+                font.pixelSize: 22
+                horizontalAlignment: Text.AlignHCenter
+                onAccepted: renameDialog.confirm()
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.bgElevated
+                    border.width: rnPin.activeFocus ? 2 : 1
+                    border.color: rnPin.activeFocus ? Theme.neonCyan : Theme.withAlpha(Theme.textMuted, 0.6) }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: renameDialog.error !== ""
+                wrapMode: Text.WordWrap
+                text: renameDialog.error
+                color: Theme.neonRed
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Theme.s3
+                NeonButton { text: "Cancelar"; accent: Theme.textMuted; onClicked: renameDialog.close() }
+                NeonButton { text: "Renomear"; primary: true; enabled: rnPin.text.length >= 4 && rnTitle.text.trim() !== ""; onClicked: renameDialog.confirm() }
+            }
         }
     }
 
@@ -671,6 +927,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: "Remover \"" + removeDialog.songTitle + "\" da biblioteca?"
                 color: Theme.textPrimary
                 font.family: Typography.text
@@ -680,7 +937,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: "A música sai da lista e da fila. A pasta vai para a lixeira (E:\\karaoke\\lixeira) e pode ser recuperada de lá; as notas já cantadas continuam no histórico."
+                text: "A música sai da lista e da fila. A pasta vai para a lixeira do karaokê (pasta \"lixeira\") e pode ser recuperada de lá; as notas já cantadas continuam no histórico."
                 color: Theme.textSecondary
                 font.family: Typography.text
                 font.pixelSize: Typography.body
@@ -733,7 +990,7 @@ Item {
         function ask(id, title, queue) {
             songId = id; songTitle = title; toQueue = queue; duo = false
             name1.text = app.singer; name2.text = ""
-            open(); name1.forceActiveFocus()
+            open(); name1.forceActiveFocus(); name1.selectAll()     // digitar troca o nome de quem cantou antes
         }
         readonly property bool valid: name1.text.trim() !== ""
             && (!duo || (name2.text.trim() !== "" && name2.text.trim().toLowerCase() !== name1.text.trim().toLowerCase()))
@@ -772,6 +1029,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: (whoDialog.toQueue ? "Pôr na fila: " : "Cantar agora: ") + whoDialog.songTitle
                 color: Theme.textPrimary
                 font.family: Typography.text
@@ -814,13 +1072,44 @@ Item {
     // ================= letra: conferir e corrigir
     Popup {
         id: lyricsDialog
+        objectName: "lyricsDialog"
         property var song: ({})
         property var info: ({})
+        // "edit": texto da letra; "versions": outras versoes do LRCLIB
+        property string mode: "edit"
+        property var versions: []
+        property bool searching: false
+        property string versionsError: ""
         function ask(s) {
             song = s
             info = app.lyricsInfo(s.id)
             editor.text = info.text || ""
+            mode = "edit"; versions = []; versionsError = ""; searching = false
             open()
+        }
+        function findVersions() {
+            mode = "versions"; versions = []; versionsError = ""; searching = true
+            app.lyricsVersions(song.id)
+        }
+        // quanto a versao bate com a voz (pares de palavras ouvidas na voz)
+        function matchText(h) {
+            if (h === null || h === undefined) return "sem conferir com a voz"
+            if (h >= 0.25) return "bate com a voz (" + Math.round(h * 100) + "%)"
+            if (h >= 0.15) return "bate em parte com a voz (" + Math.round(h * 100) + "%)"
+            return "não bate com a voz (" + Math.round(h * 100) + "%): outra música?"
+        }
+        function matchColor(h) {
+            if (h === null || h === undefined) return Theme.textMuted
+            return h >= 0.25 ? Theme.neonCyan : (h >= 0.15 ? Theme.neonAmber : Theme.textMuted)
+        }
+        Connections {
+            target: app
+            function onLyricsVersionsReady(songId, list, err) {
+                if (songId !== lyricsDialog.song.id) return
+                lyricsDialog.searching = false
+                lyricsDialog.versions = list
+                lyricsDialog.versionsError = err
+            }
         }
         function mmss(t) { return root.mmss(t) }
         anchors.centerIn: parent
@@ -836,6 +1125,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: "Letra: " + (lyricsDialog.song.title || "")
                 color: Theme.textPrimary
                 font.family: Typography.text
@@ -859,7 +1149,97 @@ Item {
                     return t
                 }
             }
+            // ---- outras versoes do LRCLIB
+            Text {
+                visible: lyricsDialog.mode === "versions"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: lyricsDialog.versionsError ? Theme.neonRed : Theme.textSecondary
+                font.family: Typography.text
+                font.pixelSize: Typography.body
+                textFormat: Text.PlainText
+                text: lyricsDialog.versionsError
+                      ? lyricsDialog.versionsError
+                      : lyricsDialog.searching
+                        ? "Procurando as letras que o LRCLIB tem para esta música e comparando com a voz. Na primeira vez leva alguns segundos."
+                        : lyricsDialog.versions.length
+                          ? lyricsDialog.versions.length + " versão(ões). Escolha a que bate com o que é cantado; o app sincroniza sozinho."
+                          : "O LRCLIB não tem outra letra para esta música. Cole a letra certa em \"Voltar ao texto\"."
+            }
+            ListView {
+                id: versionList
+                visible: lyricsDialog.mode === "versions"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: Theme.s2
+                model: lyricsDialog.versions
+                delegate: Rectangle {
+                    required property var modelData
+                    width: versionList.width
+                    height: vrow.implicitHeight + Theme.s3 * 2
+                    radius: Theme.radiusMd
+                    color: Theme.bgElevated
+                    border.color: modelData.current ? Theme.neonCyan : "transparent"
+                    border.width: 1
+                    RowLayout {
+                        id: vrow
+                        anchors.fill: parent
+                        anchors.margins: Theme.s3
+                        spacing: Theme.s3
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: modelData.artist + " · " + modelData.title
+                                color: Theme.textPrimary
+                                font.family: Typography.text
+                                font.pixelSize: 17
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: [modelData.album, modelData.duration > 0 ? root.mmss(modelData.duration) : "",
+                                       modelData.synced ? "com tempos" : "só texto", modelData.lines + " linhas"]
+                                      .filter(x => x).join(" · ")
+                                color: Theme.textMuted
+                                font.family: Typography.text
+                                font.pixelSize: Typography.caption
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: modelData.preview.join(" / ")
+                                color: Theme.textSecondary
+                                font.family: Typography.text
+                                font.pixelSize: Typography.caption
+                                font.italic: true
+                            }
+                            Text {
+                                text: lyricsDialog.matchText(modelData.heard)
+                                color: lyricsDialog.matchColor(modelData.heard)
+                                font.family: Typography.text
+                                font.pixelSize: Typography.caption
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        NeonButton {
+                            text: modelData.current ? "Em uso" : "Usar esta"
+                            enabled: !modelData.current
+                            accent: Theme.neonCyan
+                            onClicked: { app.useLyricsVersion(lyricsDialog.song.id, modelData.id); lyricsDialog.close() }
+                        }
+                    }
+                }
+            }
             ScrollView {
+                visible: lyricsDialog.mode === "edit"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 TextArea {
@@ -875,9 +1255,10 @@ Item {
                 }
             }
             Text {
+                visible: lyricsDialog.mode === "edit"
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: "Salvar e sincronizar usa este texto, sem os tempos do LRCLIB: o app acha sozinho onde cada linha é cantada. Refazer automático busca de novo no LRCLIB e transcreve o que faltar."
+                text: "Salvar e sincronizar usa este texto, sem os tempos do LRCLIB: o app acha sozinho onde cada linha é cantada. Refazer automático busca de novo no LRCLIB e transcreve o que faltar. Letra errada? \"Buscar outra versão\" mostra as outras letras do LRCLIB para você escolher."
                 color: Theme.textMuted
                 font.family: Typography.text
                 font.pixelSize: Typography.caption
@@ -886,8 +1267,20 @@ Item {
                 Layout.alignment: Qt.AlignRight
                 spacing: Theme.s3
                 NeonButton { text: "Cancelar"; accent: Theme.textMuted; onClicked: lyricsDialog.close() }
-                NeonButton { text: "Refazer automático"; accent: Theme.neonCyan; onClicked: { app.fixLyrics(lyricsDialog.song.id, ""); lyricsDialog.close() } }
                 NeonButton {
+                    visible: lyricsDialog.mode === "versions"
+                    text: "Voltar ao texto"; accent: Theme.neonViolet
+                    onClicked: lyricsDialog.mode = "edit"
+                }
+                NeonButton {
+                    objectName: "otherVersionButton"
+                    visible: lyricsDialog.mode === "edit"
+                    text: "Buscar outra versão"; accent: Theme.neonViolet
+                    onClicked: lyricsDialog.findVersions()
+                }
+                NeonButton { visible: lyricsDialog.mode === "edit"; text: "Refazer automático"; accent: Theme.neonCyan; onClicked: { app.fixLyrics(lyricsDialog.song.id, ""); lyricsDialog.close() } }
+                NeonButton {
+                    visible: lyricsDialog.mode === "edit"
                     text: "Salvar e sincronizar"
                     primary: true
                     enabled: editor.text.trim() !== "" && editor.text !== (lyricsDialog.info.text || "")

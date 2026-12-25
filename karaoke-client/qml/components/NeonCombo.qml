@@ -24,12 +24,12 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    indicator: Text {
+    indicator: Icon {
         x: root.width - width - Theme.s3
         anchors.verticalCenter: parent.verticalCenter
-        text: "▾"
+        name: "chevron-down"
         color: Theme.textSecondary
-        font.pixelSize: 16
+        size: 16
     }
     delegate: ItemDelegate {
         id: d
@@ -38,6 +38,7 @@ ComboBox {
         width: root.width
         highlighted: root.highlightedIndex === index
         contentItem: Text {
+            textFormat: Text.PlainText
             text: root.textRole ? d.modelData[root.textRole] : d.modelData
             color: d.highlighted ? Theme.textOnNeon : Theme.textPrimary
             font: root.font

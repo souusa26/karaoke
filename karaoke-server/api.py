@@ -47,14 +47,21 @@ from engine.library import Library  # noqa: E402
 DEFAULT_PORT = 8765
 API_VERSION = 1
 LOG = HERE / "logs" / "api.log"
-FLAC_CACHE = HERE / "data" / "transfer"
+TRANSFER = HERE / "data" / "transfer"      # audio ja comprimido para mandar, um por musica
+# Vorbis de qualidade 0,7: 8,8 MB contra 31,6 MB em FLAC numa musica de 160 s
+# (medido em 22/12/2026), com o mesmo tamanho em amostras e sem deslocamento
+OGG_LEVEL = 0.3                            # escala do soundfile: 0 = melhor, 1 = menor
+WRITE_BLOCK = 1 << 16                      # quadros por escrita: o codificador nao gosta de tudo de uma vez
 # arquivos de um pacote que o cliente precisa (o resto fica no servidor)
 PACKAGE_FILES = ["instrumental.wav", "vocals.wav", "reference.npz", "notes.json",
-                 "meta.json", "lyrics.json", "playback_pitch.npy", "banner.jpg"]
+                 "meta.json", "lyrics.json", "playback_pitch.npy", "banner.jpg",
+                 "loudness.json"]   # volume nivelado: medido uma vez, aqui
 
 RPC = {"songs", "song", "singers", "suggest_singers", "save_performance", "best_before",
-       "ranking", "rank_of", "songs_with_runs", "new_session", "queue", "enqueue",
-       "set_queue_state", "remove", "move", "next_item", "my_queue", "singer_id", "scan"}
+       "ranking", "rank_of", "levels_sung", "songs_with_runs", "new_session", "queue", "enqueue",
+       "set_queue_state", "remove", "move", "next_item", "my_queue",
+       "start_singing", "requeue", "clear_history", "party_queue", "singer_id", "scan",
+       "rename_song", "save_feedback", "feedbacks"}      # o PIN da lista e conferido no app
 
 log = logging.getLogger("karaoke.api")
 
@@ -74,14 +81,15 @@ def _jsonable(x):
 
 
 class Server:
-    def __init__(self, jamendo: str = "", db: Path | None = None) -> None:
+    def __init__(self, jamendo: str = "", db: Path | None = None, youtube: str = "") -> None:
         self.lib = Library(db) if db else Library()
         self.version = 0
         self.lib.listeners.append(self._bump)
         self.prep = prepmod.Preparer(on_change=self._on_prep)
-        self.dl = Downloader(jamendo)
+        self.dl = Downloader(jamendo, youtube)
         self._fetches: dict[str, dict] = {}        # chave da busca -> estado
         self._banner_lock = threading.Lock()
+        self._transfer_lock = threading.Lock()
         self.started = time.time()
 
     def _bump(self) -> None:
@@ -146,26 +154,51 @@ class Server:
                             "flac": name.endswith(".wav")})
         return out
 
-    def transfer_path(self, song_id: int, name: str, flac: bool) -> Path:
-        """WAV vai como FLAC (sem perda, ~metade do tamanho), convertido uma
-        vez e guardado em data/transfer."""
+    def transfer_path(self, song_id: int, name: str, fmt: str = "") -> Path:
+        """WAV vai comprimido (fmt "ogg", ou "flac" para um notebook com versao
+        antiga), convertido uma vez e guardado em data/transfer."""
         if name not in PACKAGE_FILES:
             raise web.HTTPNotFound()
         f = self._pkg_dir(song_id) / name
         if not f.exists():
             raise web.HTTPNotFound()
-        if not (flac and name.endswith(".wav")):
+        if fmt not in ("ogg", "flac") or not name.endswith(".wav"):
             return f
-        st = f.stat()
-        out = FLAC_CACHE / str(song_id) / f"{Path(name).stem}-{int(st.st_mtime)}.flac"
-        if not out.exists():
-            import soundfile as sf
-            out.parent.mkdir(parents=True, exist_ok=True)
-            data, sr = sf.read(str(f), dtype="float32", always_2d=True)
-            tmp = out.with_suffix(".part.flac")
-            sf.write(str(tmp), data, sr, format="FLAC", subtype="PCM_24")
-            tmp.replace(out)
+        stem, st = Path(name).stem, f.stat()
+        out = TRANSFER / str(song_id) / f"{stem}-{int(st.st_mtime)}.{fmt}"
+        with self._transfer_lock:          # dois pedidos juntos escreviam no mesmo arquivo
+            if not out.exists():
+                import soundfile as sf
+                out.parent.mkdir(parents=True, exist_ok=True)
+                data, sr = sf.read(str(f), dtype="float32", always_2d=True)
+                tmp = out.with_name(out.name + ".part")
+                kw = (dict(format="OGG", subtype="VORBIS", compression_level=OGG_LEVEL) if fmt == "ogg"
+                      else dict(format="FLAC", subtype="PCM_24"))
+                with sf.SoundFile(str(tmp), "w", samplerate=sr, channels=data.shape[1], **kw) as o:
+                    for i in range(0, len(data), WRITE_BLOCK):
+                        o.write(data[i:i + WRITE_BLOCK])
+                tmp.replace(out)
+                for old in out.parent.glob(f"{stem}-*"):     # versao velha do mesmo audio
+                    if old != out:
+                        try:
+                            old.unlink()
+                        except OSError:
+                            pass                             # ainda sendo enviada: fica
         return out
+
+
+@web.middleware
+async def only_the_app(req, handler):
+    """Recusa pedido de alteracao vindo de uma pagina aberta no navegador.
+
+    O app usa urllib, que nunca manda Origin nem Sec-Fetch-Site; navegador sempre
+    manda em POST. Sem isto, qualquer site aberto numa maquina do Tailscale
+    conseguia mandar uma musica para a lixeira ou zerar o ranking (medido em
+    22/12/2026). Nao e senha: quem esta no Tailscale continua confiavel."""
+    if req.method not in ("GET", "HEAD") and (
+            "Origin" in req.headers or req.headers.get("Sec-Fetch-Site", "none") != "none"):
+        raise web.HTTPForbidden(text="pedido vindo de um site recusado")
+    return await handler(req)
 
 
 def build_app(srv: Server) -> web.Application:
@@ -176,7 +209,7 @@ def build_app(srv: Server) -> web.Application:
 
     @routes.get("/api/health")
     async def health(req):
-        return ok({"name": "karaoke", "api": API_VERSION, "songs": len(srv.lib.songs()),
+        return ok({"name": "karaoke", "api": API_VERSION, "ogg": True, "songs": len(srv.lib.songs()),
                    "prepare": prepmod.available(), "uptime_s": int(time.time() - srv.started)})
 
     @routes.get("/api/state")
@@ -188,14 +221,20 @@ def build_app(srv: Server) -> web.Application:
     async def rpc(req):
         body = await req.json()
         name, args = body.get("method"), body.get("args", [])
+        kwargs = body.get("kwargs") or {}
         if name not in RPC:
             raise web.HTTPForbidden(text=f"método {name} não permitido")
         loop = asyncio.get_running_loop()
         try:
-            res = await loop.run_in_executor(None, lambda: getattr(srv.lib, name)(*args))
-        except ValueError as e:
+            res = await loop.run_in_executor(None, lambda: getattr(srv.lib, name)(*args, **kwargs))
+        except (ValueError, TypeError) as e:
             return ok({"error": str(e), "type": "ValueError"})
         return ok({"result": res})
+
+    @routes.post("/api/ranking/reset")
+    async def ranking_reset(req):
+        # o PIN e conferido no app antes de chamar (mesmo caminho do /api/trash)
+        return ok({"result": srv.lib.reset_ranking()})
 
     @routes.post("/api/trash")
     async def trash(req):
@@ -213,9 +252,9 @@ def build_app(srv: Server) -> web.Application:
     @routes.get("/api/songs/{sid}/file/{name}")
     async def file(req):
         sid, name = int(req.match_info["sid"]), req.match_info["name"]
-        flac = req.query.get("flac") == "1"
+        fmt = req.query.get("fmt", "") or ("flac" if req.query.get("flac") == "1" else "")
         loop = asyncio.get_running_loop()
-        path = await loop.run_in_executor(None, srv.transfer_path, sid, name, flac)
+        path = await loop.run_in_executor(None, srv.transfer_path, sid, name, fmt)
         return web.FileResponse(path, headers={"Cache-Control": "max-age=60"})
 
     # ---- preparo, upload, busca e download -----------------------------------
@@ -249,8 +288,26 @@ def build_app(srv: Server) -> web.Application:
         if not s or not s["dir"]:
             raise web.HTTPNotFound(text="música não encontrada")
         text = body.get("text")
-        srv.prep.redo_lyrics(Path(s["dir"]), f"letra:{s['id']}", text if isinstance(text, str) else None)
+        lid = body.get("lrclib_id")
+        srv.prep.redo_lyrics(Path(s["dir"]), f"letra:{s['id']}", text if isinstance(text, str) else None,
+                             int(lid) if isinstance(lid, int) and lid > 0 else None,
+                             body.get("syllables") is True)
         return ok({"result": True})
+
+    @routes.get("/api/lyrics/versions")
+    async def lyrics_versions(req):
+        """Letras do LRCLIB para a musica, com quanto cada uma bate com a voz."""
+        s = srv.lib.song(int(req.query.get("song_id", "0")))
+        if not s or not s["dir"]:
+            raise web.HTTPNotFound(text="música não encontrada")
+        if not prepmod.available():
+            raise web.HTTPServiceUnavailable(text="este servidor não tem o ambiente de preparo")
+        loop = asyncio.get_running_loop()
+        try:
+            vs = await loop.run_in_executor(None, srv.prep.lyrics_versions, Path(s["dir"]))
+        except Exception as e:
+            raise web.HTTPBadGateway(text=f"não consegui buscar as versões: {e}"[:300])
+        return ok(vs)
 
     @routes.post("/api/upload")
     async def upload(req):
@@ -307,7 +364,7 @@ def build_app(srv: Server) -> web.Application:
         threading.Thread(target=srv.banner_pass, args=(True,), daemon=True).start()
         return ok({"result": "ok"})
 
-    app = web.Application(client_max_size=500 * 1024 * 1024)
+    app = web.Application(client_max_size=500 * 1024 * 1024, middlewares=[only_the_app])
     app.add_routes(routes)
     return app
 
@@ -320,6 +377,8 @@ def main() -> int:
                     help="endereco para escutar (padrao: 127.0.0.1 e o IP do Tailscale)")
     ap.add_argument("--jamendo", default=None,
                     help="client_id do Jamendo (padrao: o salvo nas configuracoes do cliente)")
+    ap.add_argument("--youtube", default=None,
+                    help="endereco da API do YouTube (padrao: o salvo nas configuracoes do cliente)")
     args = ap.parse_args()
 
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -340,7 +399,13 @@ def main() -> int:
     if args.jamendo is None:
         from engine.settings_store import SettingsStore
         args.jamendo = SettingsStore().last("jamendo", "") or ""
-    srv = Server(args.jamendo, args.db)
+    if args.youtube is None:
+        from engine.settings_store import SettingsStore
+        args.youtube = SettingsStore().last("youtube_api", None) or "http://localhost:8090"
+    srv = Server(args.jamendo, args.db, args.youtube)
+    copy = srv.lib.backup_daily()          # antes de qualquer festa do dia
+    if copy:
+        log.info("cópia de segurança do banco em %s", copy)
     srv.lib.scan()
     threading.Thread(target=srv.banner_pass, daemon=True).start()
     log.info("servidor no ar em %s, porta %d, %d músicas", ", ".join(hosts), args.port,

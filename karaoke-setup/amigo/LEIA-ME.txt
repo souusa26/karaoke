@@ -1,0 +1,55 @@
+KARAOKE - COMO INSTALAR
+=======================
+
+Precisa de: Windows 10 ou 11, internet na instalacao, uns 6 GB livres
+e um microfone (o do fone de ouvido ja serve).
+
+1. Descompacte o zip inteiro numa pasta fixa, por exemplo C:\karaoke
+   (clique com o botao direito no zip > Extrair tudo).
+   Nao rode de dentro do zip nem da pasta Downloads temporaria.
+
+2. Dois cliques em INSTALAR.bat.
+   Se o Windows mostrar "O Windows protegeu o computador", clique em
+   "Mais informacoes" e depois em "Executar assim mesmo".
+
+3. Responda S quando perguntar se pode instalar o Python, e crie um PIN
+   de 4 a 8 numeros quando pedir (ele trava apagar musica e zerar o
+   ranking, para convidado nao mexer).
+
+   A primeira instalacao leva de 20 a 40 minutos e baixa uns 3 a 4 GB.
+   Pode rodar o INSTALAR.bat de novo quando quiser: o que ja estiver
+   pronto fica como esta.
+
+4. Abra pelo atalho "Karaoke" que aparece na area de trabalho.
+
+COLOCAR MUSICAS
+---------------
+Arraste arquivos de audio (mp3, flac, m4a...) para a janela do app, ou
+copie para a pasta "musicas" e clique em Atualizar biblioteca, em
+Configuracoes > Musicas.
+O app separa a voz do instrumental, tira as notas e busca a letra.
+Com placa de video NVIDIA cada musica leva poucos minutos; sem ela,
+pelo processador, pode levar de 10 a 30 minutos.
+A primeira musica demora mais, porque o app baixa os modelos uma vez.
+
+NA FESTA
+--------
+1. Ligue o computador na tomada e na TV, e plugue o microfone. Plugou
+   depois de abrir o app? Configuracoes > Microfone > "Procurar aparelhos
+   de novo".
+2. Se a festa anterior ainda estiver aberta, o app pergunta se e uma festa
+   nova: responda que sim, para a fila e o ranking comecarem do zero.
+3. Cante um pedaco no "Teste de mic" para conferir o microfone.
+4. Mostre "Fila e QR" na TV. Os convidados apontam a camera do celular
+   para o QR (o celular precisa estar no mesmo Wi-Fi). Na primeira vez, se
+   o Windows perguntar sobre a rede, libere em "Redes privadas".
+5. No seu celular, abra "Controle" com o PIN para chamar o proximo, pausar
+   e mexer no volume sem voltar ao computador.
+
+Com caixa de som, o microfone ouve a musica junto com a voz. Quando isso
+passa do limite, a nota vale do mesmo jeito e leva um sinal no ranking (o
+desenho de uma caixa de som). Microfone perto da boca e longe da caixa
+ajuda; com fone, ele nao ouve a musica.
+
+Busca pelo YouTube: so funciona se a API local que ela usa estiver
+instalada neste computador. Sem ela, use os arquivos de audio.

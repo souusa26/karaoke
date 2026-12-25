@@ -5,6 +5,8 @@ A pergunta que este script responde: o algoritmo reage do jeito certo a cada
 tipo de erro de canto? Antes de ligar microfone, GPU e interface, isso precisa
 estar de pe, porque e a unica parte do projeto que pode simplesmente nao
 funcionar.
+
+Imprime a tabela dos casos e confere cada um; sai com erro se algum falhar.
 """
 
 from __future__ import annotations
@@ -18,8 +20,10 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent / "shared"))  # 
 import yin
 from scoring import (
     Note,
+    DIFFICULTIES,
     PitchTrack,
     ScoringConfig,
+    config_for,
     hz_to_midi,
     midi_to_hz,
     score_performance,
@@ -29,6 +33,13 @@ from scoring import (
 
 HOP = 0.01
 RNG = np.random.default_rng(42)
+FAILS: list[str] = []
+
+
+def check(label: str, cond: bool, detail: str = "") -> None:
+    print(f"  {'ok    ' if cond else 'FALHOU'} {label}  {detail}")
+    if not cond:
+        FAILS.append(label)
 
 
 # --------------------------------------------------------------------------
@@ -43,6 +54,15 @@ MELODY = [
     (67, 1.00, 0.25), (69, 0.45, 0.05), (71, 0.45, 0.05),
     (72, 0.60, 0.15), (74, 0.55, 0.05), (72, 0.50, 0.10),
     (71, 1.20, 0.40),
+]
+
+# Frases com notas ligadas (pausa zero), como canta gente de verdade: nas 39
+# musicas da biblioteca, 74% das notas comecam sem silencio antes.
+TIED = [
+    (67, 0.35, 0.0), (69, 0.30, 0.0), (71, 0.45, 0.40),
+    (72, 0.40, 0.0), (71, 0.25, 0.0), (69, 0.30, 0.0), (67, 0.70, 0.20),
+    (64, 0.30, 0.0), (67, 0.35, 0.0), (69, 0.80, 0.50),
+    (72, 0.30, 0.0), (74, 0.30, 0.0), (72, 0.35, 0.0), (71, 0.90, 0.40),
 ]
 
 
@@ -94,7 +114,7 @@ def build_track(melody, *, transpose=0.0, jitter_cents=0.0, timing_jitter=0.0,
     return PitchTrack(HOP, midi_arr, rms_arr), notes
 
 
-def run(label: str, user: PitchTrack, ref_notes, ref_track, cfg) -> None:
+def run(label: str, user: PitchTrack, ref_notes, ref_track, cfg):
     r = score_performance(ref_notes, ref_track, user, cfg)
     print(
         f"{label:<26} {r.total:6.1f} | af {r.pitch:5.1f} "
@@ -102,9 +122,10 @@ def run(label: str, user: PitchTrack, ref_notes, ref_track, cfg) -> None:
         f"cob {r.coverage:5.1f} | 8va {r.octave_offset:+d} "
         f"off {r.time_offset*1000:+5.0f}ms"
     )
+    return r
 
 
-def main() -> None:
+def main() -> int:
     cfg = ScoringConfig()
 
     ref_track, _ = build_track(MELODY)
@@ -146,9 +167,47 @@ def main() -> None:
         ("alturas aleatorias", dict(random_pitch=True)),
     ]
 
+    got = {}
     for label, kwargs in cases:
         user, _ = build_track(MELODY, rng=np.random.default_rng(7), **kwargs)
-        run(label, user, ref_notes, ref_track, cfg)
+        got[label] = run(label, user, ref_notes, ref_track, cfg)
+
+    print()
+    tot = {k: r.total for k, r in got.items()}
+    order = ["perfeita", "tremido leve", "sem dinamica", "25 cents de desvio", "ritmo erratico",
+             "50 cents de desvio", "pula 70% das notas", "meio tom acima", "alturas aleatorias", "um tom acima"]
+    check("a nota cai na ordem certa, do acerto ao erro",
+          all(tot[a] > tot[b] for a, b in zip(order, order[1:])), " > ".join(f"{tot[k]:.0f}" for k in order))
+    check("cantar igual tira nota cheia, em qualquer oitava",
+          min(tot["perfeita"], tot["oitava abaixo"], tot["oitava acima"]) > 98)
+    check("atraso fixo do equipamento nao tira ponto", abs(tot["atraso fixo 150ms"] - tot["perfeita"]) < 1
+          and abs(got["atraso fixo 150ms"].time_offset - 0.15) < 0.011)
+    check("tremer pesa mais quanto mais se treme", tot["tremido leve"] > tot["tremido forte"] + 10)
+    check("deixar de cantar pesa", tot["perfeita"] > tot["pula 30% das notas"] + 10 > tot["pula 70% das notas"] + 30)
+    check("entrar fora do tempo aparece no ritmo", got["ritmo erratico"].timing < 85 < got["perfeita"].timing,
+          f"{got['ritmo erratico'].timing:.0f} de {got['perfeita'].timing:.0f}")
+
+    tied_ref, _ = build_track(TIED)
+    tied_notes = segment_notes(tied_ref, cfg)
+    same = score_performance(tied_notes, tied_ref, tied_ref, cfg)
+    check("cantar igual ao original com notas ligadas tira o ritmo cheio (ate 22/12/2026 tirava a metade)",
+          same.timing > 95 and same.notes_with_onset < len(tied_notes),
+          f"ritmo {same.timing:.0f}, {same.notes_with_onset} de {len(tied_notes)} notas tem ataque")
+    held = tied_ref.midi.copy()                      # emenda a pausa de 0,2 s sem respirar
+    i = int(2.75 / HOP)
+    held[i:i + 21] = held[i - 1]
+    legato = score_performance(tied_notes, tied_ref, PitchTrack(HOP, held, tied_ref.rms), cfg)
+    check("emendar uma pausa curta sem respirar nao zera o ritmo", legato.timing > 90, f"ritmo {legato.timing:.0f}")
+    # a segunda e a terceira frase entram 0,15 e 0,30 s atrasadas; a ultima, na hora
+    moved = {2: 0.55, 6: 0.35, 9: 0.20}
+    late, _ = build_track([(m, d, moved.get(k, rest)) for k, (m, d, rest) in enumerate(TIED)])
+    lt = score_performance(tied_notes, tied_ref, late, cfg)
+    check("com notas ligadas, entrar fora do tempo continua aparecendo", lt.timing < same.timing - 15, f"ritmo {lt.timing:.0f}")
+
+    amateur, _ = build_track(MELODY, rng=np.random.default_rng(7), transpose=0.4, jitter_cents=60, skip_prob=0.2)
+    lv = [score_performance(segment_notes(ref_track), ref_track, amateur, config_for(k)).total for k in DIFFICULTIES]
+    check("a mesma cantoria vale mais quanto mais facil o nivel", all(a < b for a, b in zip(lv, lv[1:])),
+          " < ".join(f"{v:.0f}" for v in lv))
 
     print()
     print("=" * 78)
@@ -164,10 +223,10 @@ def main() -> None:
     hr = np.zeros(len(playback))
     hr[: len(honest.rms)] = honest.rms[: len(playback)]
 
-    print(f"microfone captando o playback : "
-          f"{speaker_bleed_ratio(fraude, playback, vocal_mask):.3f}  <- alto")
-    print(f"pessoa cantando de verdade    : "
-          f"{speaker_bleed_ratio(hr, playback, vocal_mask):.3f}  <- baixo")
+    cheat, fair = (speaker_bleed_ratio(x, playback, vocal_mask) for x in (fraude, hr))
+    print(f"microfone captando o playback : {cheat:.3f}  <- alto")
+    print(f"pessoa cantando de verdade    : {fair:.3f}  <- baixo")
+    check("microfone na caixa de som e percebido, cantor de verdade nao", cheat > 0.8 and fair < 0.3)
 
     print()
     print("=" * 78)
@@ -189,6 +248,7 @@ def main() -> None:
         name = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][midi % 12]
         print(f"{name}{midi//12-1:<7} {f:9.2f} {f0:10.2f} {cents:+8.1f}c {conf:6.2f}")
     print(f"\npior erro: {worst:.1f} cents")
+    check("o detector acerta a altura", worst < 5, f"{worst:.1f} cents")
 
     print()
     print("=" * 78)
@@ -198,9 +258,13 @@ def main() -> None:
     f0, conf, rms = yin.detect(sil, sr)
     print(f"silencio      -> f0 {f0:.1f} conf {conf:.2f} rms {rms:.5f}")
     noise = RNG.normal(0, 0.1, yin.WINDOW).astype(np.float32)
-    f0, conf, rms = yin.detect(noise, sr)
-    print(f"ruido branco  -> f0 {f0:.1f} conf {conf:.2f} rms {rms:.5f}")
+    n0, conf, rms = yin.detect(noise, sr)
+    print(f"ruido branco  -> f0 {n0:.1f} conf {conf:.2f} rms {rms:.5f}")
+    check("silencio e ruido nao viram nota", f0 == 0 and n0 == 0)
+
+    print("\n" + (f"{len(FAILS)} falha(s): " + ", ".join(FAILS) if FAILS else "tudo passou"))
+    return 1 if FAILS else 0
 
 
 if __name__ == "__main__":
-    main()
+    _sys.exit(main())

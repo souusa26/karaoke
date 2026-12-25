@@ -143,8 +143,8 @@ Resultado de uma avaliação.
 Módulo puro: sem áudio, sem arquivos, sem rede, sem estado global. É o mesmo
 código que o servidor usa para calcular a nota oficial.
 
-`SCORING_VERSION = 1`. Incrementar sempre que uma mudança altere notas já
-calculadas.
+`SCORING_VERSION = 2` (desde 22/12/2026, regra do ritmo em 3.6 e 3.7).
+Incrementar sempre que uma mudança altere notas já calculadas.
 
 ### 3.1 Conversões
 
@@ -237,9 +237,11 @@ para cada quadro i vozeado:
         registra ataque em times[i]
 ```
 
-Trechos em legato não produzem ataque e simplesmente não contribuem para a
-dimensão de ritmo. `notes_with_onset` reporta quantas contribuíram, para que a
-limitação seja visível em vez de silenciosa.
+Trechos em legato não produzem ataque e não contribuem para a dimensão de
+ritmo. Desde a versão 2 isso vale também para a **referência**: só entra no
+ritmo a nota em que o próprio original ataca, ou seja, que começa até
+`onset_match` depois de um silêncio. Antes, uma nota ligada era comparada com o
+ataque de uma vizinha. `notes_with_onset` reporta quantas contribuíram.
 
 ### 3.7 `score_performance(...)` — o algoritmo principal
 
@@ -251,6 +253,7 @@ user ← user_track.shifted(−time_offset)
 octave ← estimate_octave_offset(ref_notes, user)
 user.midi ← user.midi − 12·octave
 onsets ← _detect_onsets(user)
+ref_onsets ← _detect_onsets(ref_track)
 ```
 
 **Por nota da referência**
@@ -286,7 +289,8 @@ s      ← exp( −(spread / stability_sigma_cents)² )
 acumula s ponderado pela duração da nota
 
 RITMO
-se existe ataque a menos de onset_search do início da nota:
+se o original ataca a até onset_match do início da nota
+e existe ataque do usuário a menos de onset_search dele:
     dev ← ataque − nota.start
     t   ← exp( −(dev / timing_sigma_s)² )
     acumula t na lista (média simples, não ponderada)
@@ -311,6 +315,9 @@ bruto   ← aditivo · cobertura^coverage_exponent · afinação^pitch_gate_expo
 
 total   ← 100 · bruto^display_gamma
 ```
+
+A conta das três últimas linhas é a função `combine(...)`. O número que aparece
+durante a música (`session.py`) usa a mesma, com as notas julgadas até ali.
 
 **Por que afinação e cobertura aparecem duas vezes**, na soma e como
 multiplicador: foi medido. Numa soma ponderada pura, zerar uma dimensão ainda
@@ -625,13 +632,19 @@ consulta esta tabela primeiro e cai para `singers.default_transpose`.
 ### 7.4 `performances`
 
 Guarda as seis dimensões, `octave_offset`, `time_offset`, `transpose` usado,
-`scoring_version`, `bleed`, `rejected`, `reject_reason`, e **`contour_path`**.
+`scoring_version`, `bleed`, `heard_speaker`, `rejected`, `reject_reason`, e
+**`contour_path`**.
 
 `contour_path` é o que permite recalcular o histórico inteiro quando os pesos
 mudarem, em vez de perder as notas antigas. `performances_to_rescore(version)`
 devolve as performances de versão antiga que ainda têm contorno salvo.
 
-`save_performance` marca `rejected=1` automaticamente quando `bleed > 0.6`.
+`heard_speaker=1`: o microfone ouviu a caixa de som. A nota vale e leva um sinal no
+ranking. Quem decide é o cliente (`session.final`, pelo volume e pela nota); sem a
+decisão dele, `save_performance` usa `bleed > 0.6`.
+
+`rejected=1`: fora do ranking. São as notas zeradas por quem organiza, as recusadas
+pela caixa de som até 22/12/2026 e as de um notebook ainda na versão anterior.
 
 ### 7.5 `jobs`
 
@@ -664,6 +677,23 @@ GROUP BY p.singer_id ORDER BY best DESC
 
 Melhor nota, não média. Em festa a pessoa canta uma vez bem e três de
 brincadeira, e a média pune quem se divertiu.
+
+### 7.8 `feedback`
+
+Comentários e avisos de erro escritos na página do celular (23/12/2026).
+
+| Coluna | Observação |
+|---|---|
+| `session_id` | festa em que foi escrito |
+| `name` | vazio quando a pessoa não quis se identificar. Não se liga a `singers` |
+| `kind` | `comentario` ou `erro` |
+| `body` | até 1000 letras |
+| `uid` | **UNIQUE**. Número criado no celular: mensagem reenviada não entra duas vezes |
+| `created_at` | hora em que foi escrito, mesmo que chegue depois |
+
+O banco não guarda de qual celular a mensagem veio. O PIN da lista é conferido no
+app, como em zerar o ranking e remover música, e não no servidor: um computador
+que alcança o servidor pelo Tailscale consegue ler pelo `/api/rpc` sem PIN.
 
 ---
 
@@ -843,6 +873,25 @@ o fingerprint mais MusicBrainz.
 
 Arquivo local entra com `license="user-provided"` e `may_fetch=True`.
 
+### 9.4 `youtube.py`
+
+Cliente HTTP da API local em Go (api-golang-music-download-youtube). Config:
+`{"api_url": "http://localhost:8090"}`, vinda de `youtube_api` nas
+configurações do app; vazio desliga busca e resolução.
+
+| Método | Papel |
+|---|---|
+| `search(q, limit)` | `GET /search?q=&max_results=min(limit, 15)` |
+| `resolve(url)` | Casa `youtube.com/watch?v=`, `youtu.be/`, `shorts/`; busca pelo id |
+| `fetch(c, staging)` | `GET /convert?youtubelink=&format=mp3` (até 600 s), depois baixa `/download/<arquivo>` para `youtube-<id>.mp3` |
+
+- Artista e título saem do título do vídeo (`Artista - Música (Lyrics)`); sem
+  ` - `, o canal vira artista (sem o sufixo ` - Topic`).
+- `license = LICENSE_UNKNOWN` e `may_fetch=True` sempre: a API não informa
+  licença e o usuário escolheu liberar tudo (PROJETO.md 5.4).
+- `NetError` e `{"error": true}` da API viram `ProviderError`, que o
+  `Downloader` mostra como aviso `YouTube: ...` sem afetar as outras fontes.
+
 ---
 
 ## 10. `ingest/` — normalização e identificação
@@ -950,6 +999,7 @@ Arredondado para 4 casas em tempo e 3 em altura.
 | `min_coverage_frac` | 0.35 | Abaixo disso a nota conta como não cantada |
 | `onset_silence` | 0.06 | Silêncio mínimo antes de um ataque |
 | `onset_search` | 0.40 | Janela de busca de ataque em torno da nota |
+| `onset_match` | 0.05 | Distância até o ataque do original para a nota contar no ritmo |
 | `max_lag` | 0.30 | Busca de offset residual, ±300 ms |
 | `display_gamma` | 1.0 | Curva de exibição. **Não calibrado** |
 
@@ -973,7 +1023,7 @@ Arredondado para 4 casas em tempo e 3 em altura.
 |---|---|---|
 | `SR`, `CHANNELS` | 44100, 2 | `normalize.py`, formato canônico |
 | `CREPE_SR`, `CREPE_HOP` | 16000, 160 | `prepare.py` |
-| limiar de vazamento | 0.6 | `db.save_performance` |
+| limiar de vazamento (põe o sinal na nota) | 0.6 | `session.BLEED_LIMIT`, `db.save_performance` |
 | limiar de bitrate | 160000 | `normalize.quality_warning` |
 | `min_score` do AcoustID | 0.7 | `fingerprint.best_metadata` |
 | `max_attempts` | 3 | schema de `jobs` |

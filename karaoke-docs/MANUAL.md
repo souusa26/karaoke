@@ -170,7 +170,7 @@ python sing.py ./preparado --latency-ms 45
 | **Afinação** | Se você acertou as notas. É a que mais pesa |
 | **Ritmo** | Se você entrou na hora certa |
 | **Estabilidade** | Se você segurou a nota firme ou oscilou |
-| **Dinâmica** | Se você variou o volume como a gravação original |
+| **Dinâmica** | Se você variou o volume como a gravação original. Vale 8% e o app não mostra essa barra |
 | **Cobertura** | Quanto da música você cantou |
 
 Cantar uma oitava acima ou abaixo **não tira ponto**. O programa percebe e
@@ -183,7 +183,9 @@ conhecida e está na lista para corrigir.
 
 # PARTE 2 — Como vai funcionar quando estiver pronto
 
-Nada desta parte existe ainda.
+Escrita antes do app, como plano. Em 22/12/2026 quase tudo aqui já existe, e
+algumas coisas ficaram diferentes. O roteiro atual do dia da festa está em
+`preparacao-ambiente/Fora da rede/LEIA-ME.txt`.
 
 ## O desenho geral
 
@@ -206,6 +208,8 @@ pronta por etapas. Você vê a barra andando e já pode cantar antes de a letra
 chegar.
 
 ## Botões de manutenção
+
+No app, ficam em Configurações > Músicas.
 
 - **Atualizar biblioteca:** varre a pasta vigiada, retoma o que falhou e avisa
   se algum arquivo sumiu
@@ -242,6 +246,7 @@ Quem escaneia abre uma página no celular e pode:
 - Pôr música para baixar, vendo o progresso
 - Digitar o nome e entrar na fila para cantar
 - Escolher o tom que prefere naquela música
+- Deixar um comentário ou avisar de um erro, com ou sem o nome (já existe)
 
 Regras:
 
@@ -251,6 +256,68 @@ Regras:
 - Se chegar a vez e a música não estiver pronta, pula para o próximo e volta
   depois
 - A tela do notebook manda: dá para reordenar e remover de lá
+
+## Imprevistos na festa
+
+Já existe, desde 23/12/2026.
+
+| O que aconteceu | O que fazer |
+|---|---|
+| Quem está em PRÓXIMO saiu da sala | **Passar a vez**, no cartão da pessoa em Fila e QR. Ela fica logo atrás de quem passou na frente |
+| É preciso chamar outra pessoa no meio de uma música | Chame normalmente. O app pergunta antes de parar. Para guardar a nota de quem canta, use antes **Encerrar e ver nota** |
+| A música não abriu | **Chamar a próxima pessoa**, na própria tela do erro. O pedido que falhou continua na fila |
+| "O som parou" | Confira microfone, caixa de som e cabos, e toque em **Continuar**. A música segue do mesmo ponto, com a nota valendo |
+| "Não ouço o microfone de..." | Ligue o microfone. Se ele ficar mudo até o fim, a nota sai só para quem foi ouvido |
+| "O microfone de... desligou" | Ligue de novo, pause e continue |
+| O app fechou no meio de uma música | Abra de novo. A pessoa volta para a frente da fila |
+| Erraram o PIN cinco vezes no celular | Só aquele celular espera 1 minuto. Os outros e a TV seguem normais |
+
+Dupla usa dois microfones. Com um só ligado na TV, o celular avisa antes do pedido:
+escolha o Microfone 2 em Configurações > Microfone.
+
+## Voz e música saindo na mesma caixa
+
+Já existe, desde 24/12/2026. Serve quando o microfone de quem canta está ligado na caixa de
+som, e não no computador. O microfone do próprio notebook ouve a caixa, o programa desconta
+a música e dá a nota só pela voz.
+
+1. Ligue o som do notebook e o microfone de quem canta na caixa
+2. Em **Configurações > Microfone**, escolha como entrada o microfone do notebook e, como
+   saída, a que vai para a caixa
+3. Em **Configurações > Áudio**, painel **Ouvir a caixa de som**, clique em **Desligado**
+   para ligar. Vale a partir da próxima música
+4. Deixe o notebook perto da caixa, e longe de quem conversa ou canta junto
+5. Ensaie com uma música. O mesmo painel conta como foi
+
+| O que apareceu | O que fazer |
+|---|---|
+| "Não ouvi a caixa de som pelo microfone" | A entrada escolhida não é o microfone do notebook, ou a caixa está baixa demais. A nota saiu do jeito comum |
+| "O som da caixa chega estourado ao notebook" | Afaste o notebook da caixa ou baixe o volume dela |
+| A barra da voz demora a aparecer | Normal: ela aprende a música nos primeiros segundos. A nota do fim refaz a conta inteira |
+| Quem ficou calado ganhou pontos | Alguém cantou perto do notebook. Afaste o notebook das pessoas |
+| Música por Bluetooth, e a letra aparece antes do som | Durante a música, tecla `]`: cada toque atrasa a letra 50 ms (`[` adianta). Fica guardado para aquela música. A nota não depende disso |
+
+Neste modo o **Retorno do microfone** fica mudo: a voz já sai na caixa.
+
+## Ler os feedbacks
+
+Já existe, desde 23/12/2026.
+
+1. No celular, abra a página do QR e toque em **Feedback**
+2. Toque em **Ver feedbacks (quem organiza)**
+3. Digite o PIN de quem organiza, o mesmo da aba Controle
+
+O PIN é pedido toda vez, e a lista some ao sair da aba. As mensagens das festas
+anteriores continuam lá, separadas das de hoje.
+
+Se aparecer que o servidor ainda está na versão anterior, desligue e ligue o
+servidor no desktop.
+
+## Ordem das músicas
+
+Já existe, desde 23/12/2026. Na Biblioteca, **Ordenar por** fica ao lado da busca:
+Artista, Título ou Recentes (as que entraram há menos tempo). No celular, a mesma
+escolha está na aba **Músicas**. Cada um lembra a sua.
 
 ## Ranking
 

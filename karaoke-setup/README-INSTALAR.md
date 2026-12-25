@@ -146,6 +146,23 @@ distribution". O `verify.py` avisa se a sua versão estiver fora da faixa.
 automática de música. `winget install AcoustID.Chromaprint`. Sem ele a ingestão
 segue com tags e nome do arquivo.
 
-**Fone de ouvido:** obrigatório para cantar. Com caixa de som, o microfone capta
-a própria música e a pontuação sai errada. O `sing.py` detecta isso e avisa no
-fim, mas a performance já terá sido perdida.
+**Fone de ouvido:** recomendado para cantar. Com caixa de som, o microfone capta a
+própria música e a pontuação pode sair errada. No app a nota vale mesmo assim, com
+um sinal no ranking; o `sing.py` só avisa no fim.
+
+---
+
+## Em outro computador (para um amigo)
+
+```
+E:\karaoke\.venv-client\Scripts\python.exe E:\karaoke\karaoke-setup\gerar-pacote-amigo.py
+```
+
+Gera `dist\karaoke-amigo.zip` com o programa inteiro (app e preparo de músicas),
+sem músicas, banco, fotos, configurações nem o PIN desta casa. O amigo
+descompacta numa pasta fixa e dá dois cliques em `INSTALAR.bat`: o instalador
+(`karaoke-setup\amigo\instalar.ps1`) instala Python 3.13 e ffmpeg pelo winget
+se faltarem, cria os dois ambientes com as versões de `requisitos-*.txt`,
+escolhe o PyTorch para placa NVIDIA ou para processador, pede um PIN novo e
+cria o atalho "Karaoke". O preparo escolhe sozinho entre placa e processador
+(`--device auto`). Instruções para o amigo em `LEIA-ME.txt`.

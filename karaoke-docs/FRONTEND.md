@@ -15,10 +15,17 @@ de que existe um único clock mestre.
 > - O campo `rejected` da seção 7.3 ainda não existe em `scoring.py`. O
 >   vazamento de caixa é calculado por `speaker_bleed_ratio`, mas não vai para
 >   o resultado. Precisa entrar antes da Fase 4. *(Resolvido no cliente:
->   `session.py` calcula `bleed` e `rejected` e o banco os grava.)*
+>   `session.py` calcula `bleed` e, desde 22/12/2026, `heard_speaker` no lugar
+>   de `rejected`; o banco os grava.)*
 > - **Fases 6 a 8 em modo local (10/12/2026):** o servidor ainda não tem
 >   FastAPI. O cliente usa o mesmo `karaoke-server/db.py` num banco local e
 >   serve a página dos convidados ele mesmo. Ver `karaoke-client/README.md`.
+> - **Ajustes para a festa (22/12/2026):** no menu, a tela de execução se chama
+>   "Cantar" e a de fim de música, "Resultado". A manutenção da biblioteca fica
+>   em Configurações > Músicas.
+> - **Ajustes do teste como participante (23/12/2026):** a chamada para cantar
+>   mostra a foto e o nome grandes, e a música começa depois de uma contagem de
+>   3 s. Ver o fim de `karaoke-client/README.md`.
 
 ---
 
@@ -90,14 +97,14 @@ NEON
 TEXTO
   text-primary   #FFFFFF
   text-secondary #B9A8D0
-  text-muted     #6B5B86
+  text-muted     #9C8CBA    6,6:1 no fundo (até 22/12/2026 era #6B5B86, 3,3:1)
   text-on-neon   #0A0612
 
 ESTADO
   state-ready    #00E5FF    música pronta
   state-working  #FFB800    processando
   state-error    #FF3B30    falhou
-  state-idle     #6B5B86    na fila
+  state-idle     #9C8CBA    na fila
 ```
 
 ### 4.3 Cor com significado, vinda do algoritmo
@@ -281,6 +288,10 @@ as demais, fora da tela.
 Não use um `Text` único com máscara em gradiente: quebra com fonte proporcional
 e dificulta o destaque por palavra.
 
+A linha seguinte entra até 0,6 s antes da voz, para dar tempo de ler, mas espera a
+atual ser cantada inteira (desde 23/12/2026). Trocar sempre 0,6 s antes tirava da tela
+palavras que ainda iam ser cantadas.
+
 ### 5.5 Persistência local
 
 `QSettings` para preferências de UI. Um `settings.json` ao lado do executável
@@ -393,18 +404,28 @@ Decisões:
 - O indicador do usuário tem rastro curto, de uns 800 ms, que desaparece
 - A pontuação sobe com interpolação suave, nunca salta
 - Acerto sustentado dispara brilho crescente na barra. É a recompensa principal
-- Sem contagem regressiva com número gigante antes da música: use uma barra de
-  preenchimento nos compassos de introdução
+- Contagem 3, 2, 1 antes da música e na volta da pausa (desde 23/12/2026). O
+  plano era só uma barra nos compassos de introdução, mas em 7 das 40 músicas a
+  letra começa antes dos 2 s
+- No "prepare-se" da introdução, a primeira linha da letra já aparece, embaixo da
+  barra
+- Chamar outra pessoa com música tocando ou em pausa pergunta antes de cortar, com
+  "Deixar cantar" selecionado. Pelo celular, a pergunta aparece no celular
 
-Estados a tratar: carregando pacote, aguardando início, tocando, pausado,
-finalizando, erro de dispositivo.
+Estados a tratar: carregando pacote, aguardando início, tocando, pausado, som que
+parou, finalizando, erro de dispositivo.
+
+"O som parou" é uma pausa em âmbar, com o que conferir e os mesmos botões: Continuar,
+Encerrar e ver nota, Recomeçar. Texto de erro diz o que houve e o que fazer, em
+português (`engine/plain.py`); nunca a mensagem crua da biblioteca.
 
 ### 7.3 ResultScreen (TV)
 
 Revelação em sequência, com ritmo:
 
 1. Pontuação total conta de 0 até o valor, em 600 ms, com `OutBack`
-2. As cinco dimensões aparecem como barras, escalonadas em 80 ms
+2. Afinação, ritmo, estabilidade e cobertura aparecem como barras, escalonadas
+   em 80 ms. Dinâmica conta na nota e não aparece
 3. Comparação com o melhor da pessoa naquela música
 4. Posição no ranking da sessão
 5. Botões: cantar de novo, próximo da fila, ver detalhe
@@ -412,8 +433,13 @@ Revelação em sequência, com ritmo:
 O detalhe abre as cinco notas mais desafinadas com o instante de cada uma,
 vindas de `per_note`.
 
-Se `rejected` vier verdadeiro por vazamento de caixa, mostre isso com clareza e
-sem acusação: "o microfone captou a caixa de som, essa não entrou no ranking".
+Se `heard_speaker` vier verdadeiro, a nota vale e leva um sinal, o mesmo do
+ranking. Diga isso com clareza e sem acusação: "O microfone ouviu a caixa: a nota
+vale, com este sinal no ranking".
+
+Na dupla, se um microfone não trouxe som nenhum, a nota é só de quem foi ouvido: a
+outra pessoa aparece como "sem nota", uma linha diz de quem é o microfone mudo, e ela
+não entra no ranking.
 
 ### 7.4 LibraryScreen (perto)
 
@@ -424,7 +450,7 @@ Estados do `StateBadge`, vindos de `jobs.song_progress()`:
 
 ```
 processando 40%   neon-amber,  barra de progresso
-cantável          neon-cyan,   "sem letra" em legenda se faltar
+sem letra         neon-amber,  dá para cantar, mas a letra não aparece
 pronta            neon-cyan,   brilho suave
 falhou            neon-red,    com a mensagem e botão de tentar de novo
 ```
@@ -433,10 +459,14 @@ Busca única no topo, que aceita nome **ou link**, roteada pelo `url_patterns`
 dos providers. Resultados remotos aparecem junto dos locais, com selo de fonte e
 de licença.
 
+Ao lado da busca, **Ordenar por**: Artista (padrão), Título ou Recentes, que são
+as que entraram há menos tempo. A escolha fica salva. Acento e letra minúscula não
+contam na ordem. Em "Buscar na internet" os três botões não aparecem.
+
 Arrastar arquivos na janela inicia upload em lote, com fila e retomada visíveis.
 
-Dois botões de manutenção, separados de propósito: **atualizar biblioteca** e
-**melhorar qualidade**.
+Manutenção fica fora desta tela, em Configurações > Músicas: **atualizar
+biblioteca**, **preparar todas as músicas** e **sílabas em todas**.
 
 ### 7.5 QueueScreen (TV, fica entre as músicas)
 
@@ -460,9 +490,13 @@ quem não conseguir escanear.
 
 Arrastar reordena. Deslizar remove. A tela do notebook é a autoridade.
 
+O cartão PRÓXIMO tem dois botões: **Chamar para cantar** e, com mais gente na fila,
+**Passar a vez**, que põe quem vem depois na frente.
+
 ### 7.6 SettingsScreen (perto)
 
-Abas: Microfone, Áudio, Rede, Sobre.
+Abas: Microfone, Áudio, Músicas, Rede, Sobre. Músicas começa pelo cartão "Cuidar
+da biblioteca".
 
 Tudo que está na seção 7.1 mais:
 - Volume do instrumental, do guia vocal e do monitoramento
@@ -474,7 +508,9 @@ Tudo que está na seção 7.1 mais:
 ### 7.7 RankingScreen (perto ou TV)
 
 Abas geral e por música. Pódio para os três primeiros, lista para o resto.
-Melhor nota, não média. Performances recusadas não aparecem.
+Melhor nota, não média. A que foi cantada com o microfone ouvindo a caixa de som
+vale e aparece com um sinal, explicado no rodapé. Notas zeradas por quem organiza
+não aparecem.
 
 ### 7.8 Página dos convidados (celular, HTML)
 
@@ -483,6 +519,11 @@ Três telas, sem framework:
 1. **Entrar**: campo de nome. Casamento aproximado sugere perfis existentes
 2. **Buscar**: campo único, resultados com selo de estado, botão de pôr na fila
 3. **Minha fila**: o que a pessoa pediu, com progresso, e seletor de tom
+
+Era o plano. Em 23/12/2026 são seis abas na barra de baixo: Músicas, Baixar, Fila,
+Controle (com PIN), Ranking e Feedback. No Feedback qualquer pessoa escreve, com ou
+sem nome, e ler pede o PIN toda vez. Os seis nomes cabem em uma linha a partir de
+320 px de largura; uma sétima aba não cabe.
 
 Restrições: máximo de 3 músicas pendentes por pessoa, token de sessão na URL,
 funciona em HTTP simples porque não usa microfone.

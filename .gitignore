@@ -27,10 +27,24 @@ logs/
 settings.json
 pin-padrao.json
 .env
+cookies*.txt
+
+# API do YouTube: so o executavel, os cookies (sessao de uma conta) e downloads
+API/
 
 # Gerados
 dist/
 *.zip
+*.mp4
+
+# Pontos de volta criados antes de mudancas grandes (tem copia do banco)
+rollback/
 
 # Copias de seguranca
 *.bak
+
+# Copia ja instalada do notebook (gerada do zip; tem dados locais)
+preparacao-ambiente/Fora da rede/karaoke-notebook/
+
+# pacote para amigo (copia de dist/karaoke-amigo.zip)
+/karaoke bruno.zip

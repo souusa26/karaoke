@@ -22,7 +22,9 @@ import numpy as np
 # Incrementar sempre que o algoritmo mudar de forma que altere notas ja
 # calculadas. Fica gravado junto da performance para permitir recalculo
 # em massa do historico quando os pesos forem recalibrados.
-SCORING_VERSION = 1
+#   1  ate 22/12/2026
+#   2  ritmo medido so nas notas em que o original tem ataque (onset_match)
+SCORING_VERSION = 2
 
 
 # --------------------------------------------------------------------------
@@ -97,6 +99,11 @@ class ScoringConfig:
     # Deteccao de ataque no contorno do usuario, para a dimensao de ritmo.
     onset_silence: float = 0.06      # silencio minimo antes de um ataque
     onset_search: float = 0.40       # janela de busca em torno da nota
+    # So vale para o ritmo a nota em que o proprio original ataca, ou seja,
+    # comeca ate onset_match depois de um silencio. As outras sao notas ligadas
+    # (74% nas 39 musicas) e eram comparadas com o ataque de uma vizinha: a voz
+    # original contra ela mesma tirava 54 de ritmo; agora tira 97 (22/12/2026).
+    onset_match: float = 0.05
 
     # Alinhamento global.
     max_lag: float = 0.30            # busca de offset residual, segundos
@@ -104,8 +111,76 @@ class ScoringConfig:
     # Curva de exibicao. Precisa de calibracao com gravacoes reais.
     display_gamma: float = 1.0
 
+    # Niveis faceis: nota cantada uma oitava acima ou abaixo conta como certa
+    # nota a nota (o padrao so aceita uma oitava unica para a musica toda).
+    fold_octaves: bool = False
+    # Fracao da nota com voz para o acerto ao vivo (combo e brilho na pista).
+    live_min_coverage: float = 0.4
+
     def weights_sum(self) -> float:
         return self.w_pitch + self.w_timing + self.w_stability + self.w_dynamics
+
+
+# Niveis de dificuldade (pedido do usuario em 11/12/2026; afrouxados e
+# "muito_facil" criado em 12/12/2026, porque o facil ainda pesava). "muito_dificil"
+# e a configuracao original, sem mudanca. Os outros abrem as tolerancias
+# (afinacao, ritmo, estabilidade), pesam menos a parte da musica nao cantada,
+# curvam a nota final para cima e, do medio para baixo, aceitam nota cantada
+# uma oitava acima ou abaixo. Valores escolhidos por simulacao (cantores
+# sinteticos de 4 habilidades em 3 musicas), NAO calibrados com voz real.
+# Media simulada com a versao 1 da nota, do bom ao desafinado:
+#   muito_dificil 58 27 13 6 | dificil 76 48 29 17 | medio 84 67 50 35
+#   facil 90 80 68 55        | muito_facil 93 87 80 70
+# Versao 2, em 38 musicas (22/12/2026): voz igual ao original, frases fora do
+# tempo em 150 ms, amador (0,6 semitom, 120 ms, 15% sem cantar) e quem canta
+# OUTRA musica por cima. Nenhum desses casos perdeu ponto com a mudanca:
+#   muito_dificil 93 62 40 8 | dificil 98 75 61 20 | medio 99 84 76 39
+#   facil 100 91 86 57       | muito_facil 100 94 92 72
+DIFFICULTIES: dict[str, dict] = {
+    "muito_dificil": {},
+    "dificil": {"pitch_sigma_cents": 100.0, "timing_sigma_s": 0.22, "stability_sigma_cents": 110.0,
+                "coverage_exponent": 0.65, "pitch_gate_exponent": 0.22, "min_coverage_frac": 0.3,
+                "display_gamma": 0.85},
+    "medio": {"pitch_sigma_cents": 150.0, "timing_sigma_s": 0.30, "stability_sigma_cents": 160.0,
+              "coverage_exponent": 0.5, "pitch_gate_exponent": 0.15, "min_coverage_frac": 0.25,
+              "display_gamma": 0.75, "fold_octaves": True, "live_min_coverage": 0.35},
+    "facil": {"pitch_sigma_cents": 220.0, "timing_sigma_s": 0.40, "stability_sigma_cents": 230.0,
+              "coverage_exponent": 0.4, "pitch_gate_exponent": 0.1, "min_coverage_frac": 0.2,
+              "display_gamma": 0.6, "fold_octaves": True, "live_min_coverage": 0.3},
+    "muito_facil": {"pitch_sigma_cents": 300.0, "timing_sigma_s": 0.50, "stability_sigma_cents": 320.0,
+                    "coverage_exponent": 0.3, "pitch_gate_exponent": 0.05, "min_coverage_frac": 0.15,
+                    "display_gamma": 0.5, "fold_octaves": True, "live_min_coverage": 0.25},
+}
+DIFFICULTY_LABEL = {"muito_dificil": "Muito difícil", "dificil": "Difícil",
+                    "medio": "Médio", "facil": "Fácil", "muito_facil": "Muito fácil"}
+DEFAULT_DIFFICULTY = "muito_dificil"
+
+
+WEAK_VOICE_DB = 40.0
+
+
+def drop_weak_voice(track: PitchTrack, below_db: float = WEAK_VOICE_DB) -> PitchTrack:
+    """Tira da referencia os quadros em que a trilha de voz esta quase muda.
+
+    A referencia sai do vocals.wav do Demucs, mas a separacao deixa vazar um
+    pouco de instrumento. Onde a voz esta 40 dB abaixo do normal da musica, o
+    detector mede o instrumento (sanfona, sintetizador) e a nota passava a
+    seguir o instrumental. Medido em 11/12/2026: 2 a 18% das notas de
+    referencia por musica (Xamego 18%, Lua Cheia 12%, Loser 12%).
+    """
+    voiced = ~np.isnan(track.midi)
+    if not voiced.any() or len(track.rms) != len(track.midi):
+        return track
+    db = 20.0 * np.log10(np.maximum(track.rms, 1e-9))
+    floor = float(np.percentile(db[voiced], 95)) - below_db
+    midi = track.midi.copy()
+    midi[voiced & (db < floor)] = np.nan
+    return PitchTrack(track.hop, midi, track.rms, track.t0)
+
+
+def config_for(level: str | None) -> ScoringConfig:
+    """ScoringConfig do nivel; nivel desconhecido = o original."""
+    return ScoringConfig(**DIFFICULTIES.get(level or DEFAULT_DIFFICULTY, {}))
 
 
 @dataclass
@@ -196,7 +271,7 @@ def segment_notes(track: PitchTrack, cfg: ScoringConfig | None = None) -> list[N
             start = times[start_i]
             end = times[end_i - 1] + hop
             if end - start >= cfg.min_note_duration:
-                notes.append(Note(start, end, float(np.median(acc))))
+                notes.append(Note(float(start), float(end), float(np.median(acc))))
         start_i, acc = None, []
 
     gap_frames = max(1, int(round(cfg.max_gap / hop)))
@@ -297,7 +372,7 @@ def _note_indices(track: PitchTrack, start: float, end: float) -> np.ndarray:
     return np.where((times >= start) & (times < end))[0]
 
 
-def _detect_onsets(user: PitchTrack, cfg: ScoringConfig) -> np.ndarray:
+def detect_onsets(user: PitchTrack, cfg: ScoringConfig) -> np.ndarray:
     """
     Instantes onde o usuario comeca a emitir som depois de pelo menos
     onset_silence de silencio. Trechos em legato nao produzem ataque e por
@@ -319,6 +394,27 @@ def _detect_onsets(user: PitchTrack, cfg: ScoringConfig) -> np.ndarray:
 # --------------------------------------------------------------------------
 # Pontuacao
 # --------------------------------------------------------------------------
+
+def combine(cfg: ScoringConfig, pitch: float, timing: float, stability: float,
+            dynamics: float, coverage: float) -> float:
+    """
+    Junta as dimensoes (0 a 1) na nota de 0 a 100. E uma conta so para a nota
+    do fim e para a que aparece durante a musica (engine/session.py).
+    """
+    additive = (
+        cfg.w_pitch * pitch
+        + cfg.w_timing * timing
+        + cfg.w_stability * stability
+        + cfg.w_dynamics * dynamics
+    ) / max(1e-9, cfg.weights_sum())
+
+    raw = (
+        additive
+        * (coverage ** cfg.coverage_exponent)
+        * (pitch ** cfg.pitch_gate_exponent)
+    )
+    return 100.0 * (raw ** cfg.display_gamma)
+
 
 def score_performance(
     ref_notes: list[Note],
@@ -346,7 +442,8 @@ def score_performance(
     user_midi_corrected = user.midi - 12.0 * octave
     user = PitchTrack(user.hop, user_midi_corrected, user.rms, user.t0)
 
-    onsets = _detect_onsets(user, cfg)
+    onsets = detect_onsets(user, cfg)
+    ref_onsets = detect_onsets(ref_track, cfg)
 
     per_note: list[dict[str, Any]] = []
     pitch_num = pitch_den = 0.0
@@ -385,6 +482,8 @@ def score_performance(
         sung = user.midi[core]
 
         cents = (float(np.median(sung)) - n.midi) * 100.0
+        if cfg.fold_octaves:
+            cents = (cents + 600.0) % 1200.0 - 600.0
         p = float(np.exp(-((cents / cfg.pitch_sigma_cents) ** 2)))
         pitch_num += p * n.duration
         pitch_den += n.duration
@@ -395,8 +494,12 @@ def score_performance(
         stab_num += s * n.duration
         stab_den += n.duration
 
-        # Ritmo: ataque do usuario mais proximo do inicio da nota.
-        if onsets.size:
+        # Ritmo: ataque do usuario mais proximo do inicio da nota, so onde o
+        # original tambem ataca. Quem emenda uma pausa curta sem respirar nao
+        # tem ataque por perto e a nota apenas nao conta: valendo zero, essa
+        # pessoa cairia de 53 para 17 de ritmo cantando certo (medido).
+        attacked = ref_onsets.size and np.min(np.abs(ref_onsets - n.start)) <= cfg.onset_match
+        if onsets.size and attacked:
             d = np.abs(onsets - n.start)
             j = int(np.argmin(d))
             if d[j] <= cfg.onset_search:
@@ -420,19 +523,7 @@ def score_performance(
     coverage = attempted / len(ref_notes)
     dynamics = _dynamics_score(ref_track, user)
 
-    additive = (
-        cfg.w_pitch * pitch
-        + cfg.w_timing * timing
-        + cfg.w_stability * stability
-        + cfg.w_dynamics * dynamics
-    ) / max(1e-9, cfg.weights_sum())
-
-    raw = (
-        additive
-        * (coverage ** cfg.coverage_exponent)
-        * (pitch ** cfg.pitch_gate_exponent)
-    )
-    total = 100.0 * (raw ** cfg.display_gamma)
+    total = combine(cfg, pitch, timing, stability, dynamics, coverage)
 
     return ScoreBreakdown(
         total=round(total, 1),

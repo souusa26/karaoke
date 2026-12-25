@@ -16,7 +16,7 @@ import time
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from engine import devices
+from engine import devices, plain
 from engine.capture import MicCapture, SyntheticCapture
 from engine.realtime import Analyzer
 from engine.settings_store import SettingsStore
@@ -75,6 +75,27 @@ class AudioBridge(QObject):
         self._in_i = self._pick(self._inputs, "input")
         self._out_i = self._pick(self._outputs, "output")
 
+    def rescan(self) -> str:
+        """Procura aparelhos plugados ou tirados depois que o app abriu. Quem
+        chama garante que nenhuma musica esta aberta (app_bridge.refreshDevices).
+        Devolve o que mudou, para o aviso na tela."""
+        running = self._analyzer is not None
+        self.stop()
+        old = {d.name for d in self._inputs + self._outputs}
+        devices.rescan()
+        self._apis = devices.host_apis()
+        if self._api not in self._apis:
+            self._api = self._apis[0] if self._apis else ""
+        self._reload_devices()
+        new = {d.name for d in self._inputs + self._outputs}
+        self._error = "" if self._inputs else "nenhum microfone encontrado"
+        if running:
+            self.start()
+        self.configChanged.emit()
+        came, left = sorted(new - old), sorted(old - new)
+        return " · ".join(([f"Encontrado: {', '.join(came)}"] if came else [])
+                          + ([f"Saiu: {', '.join(left)}"] if left else [])) or "Nenhum aparelho novo encontrado"
+
     def _pick(self, devs: list[devices.Device], kind: str) -> int:
         last = self._store.last(f"{kind}_key")
         for i, d in enumerate(devs):
@@ -91,6 +112,11 @@ class AudioBridge(QObject):
 
     def _out_dev(self) -> devices.Device | None:
         return self._outputs[self._out_i] if 0 <= self._out_i < len(self._outputs) else None
+
+    def pair(self) -> tuple[str, str]:
+        """Nomes do microfone e da saida em uso."""
+        i, o = self._in_dev(), self._out_dev()
+        return i.name if i else "", o.name if o else ""
 
     def _pair_key(self) -> str:
         i, o = self._in_dev(), self._out_dev()
@@ -136,7 +162,8 @@ class AudioBridge(QObject):
             else:
                 dev = self._in_dev()
                 if dev is None:
-                    raise RuntimeError("nenhum microfone nesta API")
+                    raise RuntimeError("não achei nenhum microfone. Ligue um e toque em "
+                                       "Procurar aparelhos de novo, em Configurações > Microfone")
                 sr = int(dev.samplerate)
                 source = MicCapture(dev.index, sr, hop=sr // 100)
             gate = self._device_cfg().get("rms_gate")
@@ -146,7 +173,7 @@ class AudioBridge(QObject):
             self._in_latency_ms = source.latency_s * 1000.0
         except Exception as e:  # PortAudio devolve erros variados por driver
             self._analyzer = None
-            self._error = f"Não foi possível abrir o microfone: {e}"
+            self._error = plain.sound(e)
         self.configChanged.emit()
 
     @Slot()
@@ -196,11 +223,13 @@ class AudioBridge(QObject):
         ajuste de latencia escolhidos no teste de microfone."""
         i, o = self._in_dev(), self._out_dev()
         if not self._demo and (i is None or o is None):
-            raise RuntimeError("escolha microfone e fone na tela de teste de microfone")
+            raise RuntimeError("não achei o microfone ou a saída de som. Confira os cabos e a escolha em "
+                               "Configurações > Microfone")
         sr = int(i.samplerate) if i else 44100
         if o and int(o.samplerate) != sr and self._api == "Windows WASAPI":
-            raise RuntimeError(f"no WASAPI microfone ({sr} Hz) e fone ({int(o.samplerate)} Hz) "
-                               "precisam da mesma taxa; troque um deles ou use MME")
+            raise RuntimeError(f"este microfone ({sr} Hz) e esta saída de som ({int(o.samplerate)} Hz) não "
+                               "funcionam juntos. Em Configurações > Microfone, troque um deles ou escolha "
+                               "MME em API de áudio")
         return {
             "demo": self._demo,
             "in_index": i.index if i else None,
@@ -382,6 +411,12 @@ class AudioBridge(QObject):
     @Property(int, notify=configChanged)
     def outputIndex(self) -> int:
         return self._out_i
+
+    @Property(str, notify=configChanged)
+    def outputName(self) -> str:
+        """Nome do fone escolhido, para a previa tocar no mesmo lugar."""
+        o = self._out_dev()
+        return o.name if o else ""
 
     @Property(int, notify=configChanged)
     def samplerate(self) -> int:

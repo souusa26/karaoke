@@ -1,0 +1,26 @@
+# Ambiente do app (janela, pagina dos convidados, captura do microfone).
+# Versoes que funcionam no computador de origem (11/12/2026).
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiosignal==1.4.0
+attrs==26.1.0
+cffi==2.1.1
+colorama==0.4.6
+frozenlist==1.8.0
+idna==3.22
+multidict==7.2.1
+numpy==2.5.5
+propcache==0.5.4
+pycparser==3.12
+PySide6==6.12.1
+PySide6_Addons==6.12.1
+PySide6_Essentials==6.12.1
+PySide6_Pdf==6.12.1.140
+PySide6_WebEngine==6.12.1.140
+qrcode==8.2
+scipy==1.18.1
+shiboken6==6.12.1
+sounddevice==0.5.6
+soundfile==0.14.0
+typing_extensions==4.16.0
+yarl==1.25.1

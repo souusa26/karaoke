@@ -8,6 +8,8 @@ Conteudo da pasta, contrato validado na fatia vertical:
                        vazamento). Gerado pelo prepare.py; se faltar, o
                        cliente calcula uma vez (~5 s) e guarda na pasta
     notes.json         notas segmentadas: start, end, midi
+    loudness.json      altura em LUFS e pico do instrumental (volume nivelado);
+                       se faltar, o cliente mede uma vez e guarda
     meta.json          origem e modelos usados
 
 Tudo e carregado e reamostrado ANTES de tocar (FRONTEND.md 8: inicio
@@ -27,8 +29,10 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import paths  # noqa: F401
+import keyshift
+import loudness
 import yin
-from scoring import Note, PitchTrack
+from scoring import Note, PitchTrack, drop_weak_voice, segment_notes
 
 
 @dataclass
@@ -44,6 +48,9 @@ class SongPackage:
     playback_env: np.ndarray     # energia do instrumental na grade da referencia
     playback_midi: np.ndarray | None = None  # altura do instrumental, mesma grade
     lyrics: dict | None = None   # lyrics.json (lyrics.py), ou None
+    gain: float = 1.0            # volume nivelado ja aplicado ao instrumental e a guia
+    semitones: int = 0           # ajuste de tom ja aplicado ao audio, as notas e a referencia
+    named: bool = False          # titulo veio do meta.json, e nao do nome do arquivo
 
     @property
     def duration(self) -> float:
@@ -97,8 +104,11 @@ def playback_pitch(path: Path, inst: np.ndarray, sr: int, hop: float, n: int) ->
     return out
 
 
-def load(path: Path, samplerate: int) -> SongPackage:
+def load(path: Path, samplerate: int, semitones: int = 0) -> SongPackage:
+    """semitones: ajuste de tom (shared/keyshift.py). Muda o audio e, junto, a
+    referencia e as notas, para a nota continuar justa no tom novo."""
     path = Path(path)
+    semitones = int(semitones)
     for name in ("instrumental.wav", "reference.npz", "notes.json"):
         if not (path / name).exists():
             raise FileNotFoundError(f"pacote incompleto: falta {name} em {path}")
@@ -114,20 +124,37 @@ def load(path: Path, samplerate: int) -> SongPackage:
             guide = g2
 
     ref = np.load(path / "reference.npz")
-    track = PitchTrack(float(ref["hop"]), ref["midi"], ref["rms"])
-    notes = [Note(**n) for n in json.loads((path / "notes.json").read_text(encoding="utf-8"))]
-    notes.sort(key=lambda n: n.start)
+    track = PitchTrack(float(ref["hop"]), ref["midi"] + semitones, ref["rms"])
+    # instrumento vazado na trilha de voz nao vira nota (scoring.drop_weak_voice);
+    # as notas sao refeitas da referencia limpa, o que vale tambem para pacotes antigos
+    track = drop_weak_voice(track)
+    notes = segment_notes(track)
 
     meta = {}
     if (path / "meta.json").exists():
         meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
-    title, artist = meta.get("title"), meta.get("artist", "")
-    if not title:
+    title, artist = meta.get("title"), meta.get("artist") or ""
+    named = bool(title)
+    if not named:
         title, artist = _title_from_source(meta.get("source", path.name))
+
+    pb_midi = playback_pitch(path, inst, sr, track.hop, len(track.midi))
+    if semitones:
+        # a altura do instrumental e medida no original e deslocada junto
+        pb_midi = pb_midi + semitones if pb_midi is not None else None
+        inst = keyshift.shifted_cached(path, "instrumental.wav", inst, semitones)
+        if guide is not None:
+            guide = keyshift.shifted_cached(path, "vocals.wav", guide, semitones)
 
     env = _envelope(inst.mean(axis=1), sr, track.hop, len(track.rms))
 
-    pb_midi = playback_pitch(path, inst, sr, track.hop, len(track.midi))
+    # volume nivelado: mesmo fator no instrumental e na guia (a proporcao entre
+    # os dois continua a dos controles). O anti-fraude usa o env de antes.
+    gain = loudness.gain_from(loudness.for_package(path, inst, sr))   # medida do original
+    if gain != 1.0:
+        inst = inst * np.float32(gain)
+        if guide is not None:
+            guide = guide * np.float32(gain)
 
     lyrics = None
     if (path / "lyrics.json").exists():
@@ -141,5 +168,5 @@ def load(path: Path, samplerate: int) -> SongPackage:
         instrumental=_resample(inst, sr, samplerate),
         guide=_resample(guide, sr, samplerate) if guide is not None else None,
         reference=track, notes=notes, playback_env=env, lyrics=lyrics,
-        playback_midi=pb_midi,
+        playback_midi=pb_midi, gain=gain, semitones=semitones, named=named,
     )

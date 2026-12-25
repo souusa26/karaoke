@@ -47,15 +47,19 @@ Item {
                 color: Theme.withAlpha(Theme.neonAmber, 0.12)
                 border.color: Theme.neonAmber
                 border.width: 2
-                Text {
+                Row {
                     id: warn
                     anchors.centerIn: parent
-                    text: "🎧  USE FONE DE OUVIDO"
-                    color: Theme.neonAmber
-                    font.family: Typography.text
-                    font.pixelSize: 20
-                    font.weight: Font.Black
-                    font.letterSpacing: 1
+                    spacing: Theme.s3
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "headphones"; color: Theme.neonAmber; size: 22 }
+                    Text {
+                        text: "USE FONE DE OUVIDO"
+                        color: Theme.neonAmber
+                        font.family: Typography.text
+                        font.pixelSize: 20
+                        font.weight: Font.Black
+                        font.letterSpacing: 1
+                    }
                 }
             }
         }
@@ -332,8 +336,11 @@ Item {
                             }
                         }
                         ColumnLayout {
+                            Layout.fillWidth: true
                             spacing: Theme.s1
                             Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
                                 text: audio.voiced
                                       ? audio.noteName + " · " + audio.f0.toFixed(1) + " Hz · " + signed(audio.cents, 0) + " cents"
                                       : (audio.running ? "aguardando voz" : "microfone parado")
@@ -344,7 +351,8 @@ Item {
                             }
                             // Medidor de cents: a posicao informa, a cor reforca
                             Item {
-                                Layout.preferredWidth: 320
+                                Layout.fillWidth: true          // em janela estreita encolhe, em vez de sair da tela
+                                Layout.maximumWidth: 320
                                 Layout.preferredHeight: 26
                                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: Theme.bgDeep }
                                 Rectangle { // faixa afinada (±25)
@@ -368,7 +376,6 @@ Item {
                                 font.pixelSize: Typography.caption
                             }
                         }
-                        Item { Layout.fillWidth: true }
                     }
 
                     // Medidor + mini pista dos ultimos 3 s
@@ -388,6 +395,7 @@ Item {
                             Layout.fillHeight: true
                             spacing: Theme.s2
                             PitchLane {
+                                objectName: "micLane"
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 history: audio.history
@@ -397,8 +405,10 @@ Item {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text { text: "−3 s"; color: Theme.textMuted; font.family: Typography.mono; font.pixelSize: 11 }
-                                Item { Layout.fillWidth: true }
                                 Text {
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     text: "nível " + audio.levelDb.toFixed(0) + " dBFS   ·   confiança " + (audio.confidence * 100).toFixed(0) + "%"
                                           + (audio.overflows > 0 ? "   ·   " + audio.overflows + " estouros de buffer" : "")
                                     color: audio.overflows > 0 ? Theme.neonAmber : Theme.textMuted
@@ -406,7 +416,6 @@ Item {
                                     font.pixelSize: 11
                                     font.features: Typography.tabular
                                 }
-                                Item { Layout.fillWidth: true }
                                 Text { text: "agora"; color: Theme.textMuted; font.family: Typography.mono; font.pixelSize: 11 }
                             }
                         }

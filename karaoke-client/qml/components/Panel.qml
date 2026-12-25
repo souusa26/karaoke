@@ -21,6 +21,7 @@ Rectangle {
         spacing: Theme.s3
         Text {
             visible: root.title !== ""
+            textFormat: Text.PlainText
             text: root.title
             color: Theme.textPrimary
             font.family: Typography.text
@@ -29,6 +30,7 @@ Rectangle {
         }
         Text {
             visible: root.subtitle !== ""
+            textFormat: Text.PlainText
             text: root.subtitle
             color: Theme.textSecondary
             font.family: Typography.text
