@@ -277,7 +277,9 @@ Erro de ritmo irregular continua sendo punido.
 
 **Dinâmica é normalizada pelo percentil 90 de cada um.** Torna a medida
 invariante a ganho, o que importa em festa, onde cada pessoa canta num volume e
-não dá para ajustar a entrada a cada troca.
+não dá para ajustar a entrada a cada troca. Ela conta na nota e não aparece na
+tela: nas 24 músicas cantadas de verdade ficou entre 0 e 38, barra vermelha para
+todo mundo (22/12/2026).
 
 ### 5.9 Anti-fraude
 
@@ -291,8 +293,14 @@ solo e intervalo entre frases, quem canta está calado e um microfone apontado
 para a caixa não está. Com a correção, o teste dá 0.99 para fraude e 0.00 para
 performance honesta.
 
-Limiar atual: 0.6. Acima disso a performance fica marcada como `rejected` e sai
-do ranking.
+Limiar atual: 0.6.
+
+**Mudou em 22/12/2026: a nota vale e leva um sinal.** Até então a performance
+acima do limite ficava marcada como `rejected` e saía do ranking. O uso é festa
+entre amigos, e a regra tirou do ranking 2 das 24 músicas cantadas de verdade, uma
+delas com 99% da letra cantada e nota 87. Agora a nota vale e leva o desenho de
+uma caixa de som ao lado (`heard_speaker` no banco) no fim da música, no ranking
+da TV e no do celular.
 
 ### 5.10 Monitoramento da própria voz
 
@@ -386,16 +394,16 @@ NSSM para rodar como serviço do Windows. Cliente: PyInstaller, sem ML.
 
 ## 6. Estado atual
 
-Atualizado em 11/12/2026. O detalhe de cada pacote está no README dele.
+Atualizado em 23/12/2026. O detalhe de cada pacote está no README dele.
 
 ### 6.1 Construído e testado
 
 | Pacote | O que tem | Testes |
 |---|---|---|
 | `shared` | `scoring.py` (avaliação, pura) e `yin.py` (detector de altura em tempo real, pior erro 0,4 cents, 0,29 ms por quadro) | via `test_slice.py` |
-| `karaoke-slice` | `prepare.py` (Demucs, CREPE, banner, dificuldade), `lyrics.py` (LRCLIB, alinhamento MMS por palavra, transcrição dos trechos sem letra com faster-whisper, versão 2), `sing.py` | 15 performances sintéticas |
-| `karaoke-server` | `db.py`, `jobs.py`, providers (pasta local, Internet Archive, Jamendo), ingestão, `api.py` (aiohttp: catálogo, arquivos, preparo, upload, busca, refazer letra) | 57 verificações |
-| `karaoke-client` | App PySide6/QML: teste de mic, execução com pontuação ao vivo, fim de música, biblioteca (capas, prévia, blocos ou lista, aviso e editor de letra), fila e página dos convidados por QR (foto e ranking no celular), ranking, configurações, dupla com dois microfones, remoção com PIN, preparo local, busca na internet, modo servidor pelo Tailscale, voz no fone com eco e afinador, quatro níveis de dificuldade | 113 verificações |
+| `karaoke-slice` | `prepare.py` (Demucs, CREPE, banner, dificuldade), `lyrics.py` (LRCLIB, alinhamento MMS por palavra, transcrição dos trechos sem letra com faster-whisper, versão 2), `sing.py` | 13 verificações sobre 15 performances sintéticas |
+| `karaoke-server` | `db.py`, `jobs.py`, providers (pasta local, Internet Archive, Jamendo), ingestão, `api.py` (aiohttp: catálogo, arquivos, preparo, upload, busca, refazer letra) | 69 verificações |
+| `karaoke-client` | App PySide6/QML: teste de mic, execução com pontuação ao vivo, fim de música, biblioteca (capas, prévia, blocos ou lista, ordem por artista, título ou recentes, aviso e editor de letra), fila e página dos convidados por QR (foto, ranking e feedback no celular), ranking, configurações, dupla com dois microfones, remoção com PIN, preparo local, busca na internet, modo servidor pelo Tailscale, voz no fone com eco e afinador, cinco níveis de dificuldade com ranking próprio, tom antes de começar, controle pelo celular, festa que continua sem internet ou com o som que cai | 341 verificações |
 | `karaoke-setup` | Instaladores do desktop e do notebook, gerador do `dist\karaoke-notebook.zip` | manual |
 
 Medido com voz isolada das próprias músicas, não com gente cantando: a
@@ -403,13 +411,13 @@ pontuação ainda não foi calibrada com voz humana real (seção 9).
 
 ### 6.2 Não construído
 
-- **Transposição de tom e mudança de andamento** (exigem reprocessar o
-  instrumental no servidor).
+- **Mudança de andamento** (exige reprocessar o instrumental). O tom já muda
+  antes de começar a música.
 - **Modo "fila ativa"** do pedido 8.1 A (hoje há "Próximo da fila" no fim da
-  música, sem seguir sozinho nem pular a pessoa).
-- **Calibração da pontuação com voz real** (vale também para os níveis
-  Difícil, Médio e Fácil, criados em 11/12/2026 com valores escolhidos, não
-  medidos).
+  música e "Passar a vez" na tela da fila, sem seguir sozinho).
+- **Calibração da pontuação com voz real** (vale também para os níveis de
+  Difícil a Muito fácil, criados com valores escolhidos, não medidos). Em
+  22/12/2026 o ritmo foi corrigido (versão 2 da nota, seção 7).
 - **Repertório popular por fonte legal:** Internet Archive e Jamendo quase não
   têm sucessos; músicas compradas entram por arrastar o arquivo para o app.
   Baixadores de YouTube foram recusados (termos do YouTube, direito autoral e
@@ -443,13 +451,31 @@ meio tom acima               24.0 |   6.2 98.0 100.0 100.0 100.0
 um tom acima                  2.8 |   0.0 98.0 100.0 100.0 100.0
 tremido leve                 96.9 |  99.4 98.0  85.2 100.0 100.0
 tremido forte                79.1 |  91.3 98.0   8.2 100.0 100.0
-atraso fixo 150ms            99.5 | 100.0 98.1 100.0  99.5 100.0
-ritmo erratico               81.0 |  95.9 54.3  88.9  47.0 100.0
+atraso fixo 150ms            99.6 | 100.0 98.2 100.0  99.5 100.0
+ritmo erratico               86.3 |  95.9 78.8  88.9  47.0 100.0
 pula 30% das notas           79.1 | 100.0 98.1 100.0 100.0  75.0
 pula 70% das notas           39.2 | 100.0 97.7 100.0 100.0  31.2
 sem dinamica                 91.6 | 100.0 98.0 100.0   0.0 100.0
 alturas aleatorias           22.6 |   5.2 98.0 100.0 100.0 100.0
 ```
+
+Versão 2 da nota (22/12/2026). Na versão 1 o ritmo comparava notas ligadas, que
+não têm ataque próprio, com o ataque de uma nota vizinha. Elas são 74% das notas
+das 39 músicas, e por isso a voz original contra ela mesma tirava 54 de ritmo.
+Agora só conta a nota em que o próprio original ataca. Medido em 38 músicas, no
+Muito difícil, do ritmo e do total:
+
+| Quem canta | Ritmo, versão 1 e 2 | Total, versão 1 e 2 |
+|---|---|---|
+| Igual ao original | 54 e 97 | 84 e 93 |
+| Igual, emendando as respirações curtas | 53 e 75 | 84 e 89 |
+| Frases 150 ms fora do tempo | 45 e 68 | 58 e 62 |
+| Frases 300 ms fora do tempo | 43 e 61 | 48 e 51 |
+| Amador (0,6 semitom, 120 ms, 15% sem cantar) | 45 e 70 | 36 e 40 |
+| Outra música por cima | 41 e 43 | 8 e 8 |
+
+Nenhum caso perdeu ponto. Notas antigas não foram recalculadas: continuam no
+ranking com a versão em que foram feitas (`performances.scoring_version`).
 
 ---
 
@@ -465,7 +491,7 @@ banco local no mesmo formato do servidor, enquanto a API não existe (ver
 | 2 | **API** com catálogo, upload, progresso | Feito em aiohttp (`karaoke-server/api.py`), para o notebook pelo Tailscale; reaproveita os módulos do cliente |
 | 3 | **Cliente nativo**: player, captura, calibração, tela de teste | Feito |
 | 4 | **Scoring no servidor**, com upload do contorno | Não feito (hoje a nota é calculada no cliente) |
-| 5 | **Calibração dos pesos** com gravações reais | Não feito. Referência: a voz original tira 59 |
+| 5 | **Calibração dos pesos** com gravações reais | Não feito. Referência: a voz original, pelo detector ao vivo, tira 66 na versão 2 da nota (60 na versão 1) |
 | 6 | **Letras automáticas** | Feito na fatia (`lyrics.py`: LRCLIB + alinhamento por palavra + verificação) |
 | 7 | **Ranking, fila de sessão, banners** | Feito em modo local. Banner = capa (MusicBrainz/Cover Art Archive, Deezer de reserva), também como papel de parede |
 | 9a | **Providers remotos** | Internet Archive feito e testado; Jamendo escrito, sem teste |
@@ -478,7 +504,8 @@ banco local no mesmo formato do servidor, enquanto a API não existe (ver
 **A. Fila ativa.** Quando a música atual acaba, abre a pontuação e, junto,
 botões para seguir a fila adiante ou não.
 - *Já existe:* a tela de fim de música abre sozinha e tem "Próximo da fila",
-  "Cantar de novo" e "Ver detalhe".
+  "Cantar de novo" e "Ver detalhe". Desde 23/12/2026, "Passar a vez" na tela da
+  fila deixa para depois quem saiu da sala.
 - *Falta:* o modo "fila ativa" em si. Ligar e desligar a fila; ao fim da
   pontuação, mostrar quem vem a seguir e deixar escolher entre seguir, pular
   a pessoa ou parar a fila. Definir se segue sozinho depois de alguns segundos
@@ -502,13 +529,13 @@ emenda a busca da letra e o alinhamento por palavra, sem passo manual.
 
 **D. Botão "Atualizar biblioteca" nas Configurações.** Além de achar músicas
 novas, procura letra para as músicas que estão sem e vincula direto à música.
-- *Já existe:* "Atualizar biblioteca" na tela Biblioteca, que só registra
-  pacotes novos. A preparação local de áudios novos existe pelo botão
-  "Preparar" de cada cartão.
-- *Falta:* o botão nas Configurações; varrer as pastas de entrada e preparar o
-  que for novo; rodar o `lyrics.py` nos pacotes sem `lyrics.json` (e,
-  opcionalmente, nos que têm poucas linhas confirmadas); mostrar o progresso.
-  Pode ser feito já em modo local, sem esperar a API.
+- *Já existe:* "Atualizar biblioteca" em Configurações > Músicas (saiu da tela
+  Biblioteca em 22/12/2026), que só registra pacotes novos. A preparação local
+  de áudios novos existe pelo botão "Preparar" de cada cartão.
+- *Falta:* varrer as pastas de entrada e preparar o que for novo; rodar o
+  `lyrics.py` nos pacotes sem `lyrics.json` (e, opcionalmente, nos que têm
+  poucas linhas confirmadas); mostrar o progresso. Pode ser feito já em modo
+  local, sem esperar a API.
 
 ### 8.2 Roadmap (11/12/2026)
 
@@ -538,7 +565,7 @@ a sua festa, fila, QR e página do celular, todos no mesmo servidor.
 - *Preparo disputado:* uma GPU (RTX 3060), cerca de um minuto por música.
   Precisa de prioridade: a próxima música da fila de cada festa antes dos
   downloads do celular.
-- *Rede:* cada música vai ao notebook em cerca de 29 MB (FLAC). Com 4 festas,
+- *Rede:* cada música vai ao notebook em cerca de 11 MB (Ogg). Com 4 festas,
   a velocidade de envio da internet do desktop vira o limite. Não medida.
 - *Ponto único de falha:* se o desktop cair, todas as festas ficam sem música
   nova (o app segue de pé com o que já está no cache).
@@ -546,6 +573,48 @@ a sua festa, fila, QR e página do celular, todos no mesmo servidor.
   são todas do usuário ou de outras pessoas (neste caso: separar dados, PIN e
   ranking por festa).
 - *Tamanho:* médio para grande. Depende do item E.
+
+**G. Feedback pelo celular.** Uma aba na página do QR code com duas partes: um
+campo para a pessoa escrever um feedback ou avisar de um erro, e uma opção para
+ver os feedbacks, que exige PIN. *Feito em 23/12/2026.* Como funciona:
+`karaoke-client/README.md`, "Feedback pelo celular e ordem das músicas".
+- *Decisões do usuário (23/12/2026):* o PIN é o mesmo de quem organiza; o nome
+  já vem preenchido e a pessoa pode tirar; sem foto nesta primeira versão. O
+  número do PIN não fica neste documento nem no código: ele é definido em
+  Configurações > Músicas, e o app guarda só um resumo, fora do repositório.
+- *Ficou de fora, à espera de confirmação:* marcar na lista o que já foi
+  resolvido; anexar sozinho a música em andamento e o tipo de celular; dar um
+  número de versão ao app, que hoje não tem, para saber em qual versão o erro
+  aconteceu; avisar quem organiza que chegou mensagem nova.
+
+**H. Ordenar as músicas da biblioteca.** Um filtro na Biblioteca para escolher a
+ordem: alfabética, por artista ou por músicas recentes. *Feito em 23/12/2026*, na
+TV e na aba Músicas do celular. Mesma seção do README do cliente.
+- *Decisões do usuário (23/12/2026):* "recentes" são as músicas que entraram há
+  pouco na biblioteca, e não as cantadas há pouco; ao abrir vem por artista, até
+  a pessoa escolher outra.
+- *Corrigido junto:* nome que começa com acento ou letra minúscula ia para o fim
+  da lista, depois do Z.
+
+**I. Correções da festa simulada.** Oito agentes jogaram uma festa de mentira, da fila
+ao ranking, e a lista ficou em 65 problemas: 2 graves, 34 médios e 29 leves. O usuário
+escolheu aplicar as dez correções sugeridas. *Feito em 23/12/2026.* O que mudou:
+`karaoke-client/README.md`, "Correções da festa simulada".
+- *À espera de decisão do usuário:* (1) quem encerra a música antes do fim: baixar a
+  nota conforme a parte cantada, ou manter e escrever "encerrada antes do fim" ao lado;
+  (2) quem ficou em silêncio e ganhou nota porque o microfone ouviu a caixa: a nota
+  segue valendo com o sinal, e a dúvida é só a frase do fim.
+- *Ficou de fora:* o resto da lista, sem pedido até agora.
+- *Falta:* repetir com aparelhos e vozes de verdade, incluindo puxar um cabo no meio
+  da música.
+
+**J. Ouvir a caixa de som.** O microfone de quem canta ligado na caixa, e a caixa só com
+entrada: o microfone do notebook ouve a caixa e o programa desconta a música para dar a
+nota só pela voz. *Feito em 24/12/2026*, a pedido do usuário, para uma festa no mesmo dia e
+sem comprar nada. Vem desligado. Como funciona, medidas e limites:
+`karaoke-client/README.md`, "Ouvir a caixa de som".
+- *Falta:* testar com caixa, sala e microfones de verdade.
+- *Fora:* dupla, que segue como sempre.
 
 ---
 

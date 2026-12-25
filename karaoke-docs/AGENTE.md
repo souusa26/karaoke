@@ -122,7 +122,7 @@ karaoke-slice/            # validado, roda sem servidor
   yin.py                  # deteccao de altura em tempo real
   prepare.py              # demucs + crepe, precisa de GPU
   sing.py                 # toca, captura, pontua, precisa de microfone
-  test_slice.py           # 15 performances sinteticas
+  test_slice.py           # 13 verificacoes sobre 15 performances sinteticas
 
 karaoke-server/           # espinha dorsal, sem FastAPI ainda
   db.py                   # schema e acesso SQLite
@@ -135,7 +135,7 @@ karaoke-server/           # espinha dorsal, sem FastAPI ainda
   ingest/
     normalize.py          # ffmpeg para formato canonico, hash
     fingerprint.py        # chromaprint + acoustid, opcionais
-  test_server.py          # 57 verificacoes
+  test_server.py          # 69 verificacoes
 ```
 
 `scoring.py` e `yin.py` serão compartilhados entre cliente e servidor. Quando
@@ -151,13 +151,15 @@ duplicados.
 ```bash
 cd karaoke-slice  && python test_slice.py
 cd karaoke-server && python test_server.py    # exige ffmpeg no PATH
+cd karaoke-client && python test_client.py    # partes em paralelo, cerca de 30 s
 ```
 
-`test_slice.py` não tem asserções automáticas: ele imprime uma tabela. Compare
-com a tabela registrada em `PROJETO.md` seção 7. Qualquer número que se mova
-sem que você tenha mexido no algoritmo correspondente é regressão.
+Os três saem com código 1 se algo falhar. `test_client.py fila pin` roda só as
+partes pedidas; os nomes estão no fim do arquivo.
 
-`test_server.py` sai com código 1 se algo falhar.
+`test_slice.py` também imprime a tabela das performances sintéticas. Compare com
+a que está em `PROJETO.md` seção 7: qualquer número que se mova sem que você
+tenha mexido no algoritmo correspondente é regressão, mesmo com tudo passando.
 
 **Ao tocar no scoring:** a mudança precisa manter a ordem relativa dos 15 casos
 sintéticos. Cantar melhor tem que pontuar mais, sempre. Se um caso inverter,
@@ -304,7 +306,7 @@ Não decida sozinho:
 | `scoring.py` | 15 performances sintéticas, comportamento correto em todas |
 | `yin.py` | 0,4 cents de erro, 0,29 ms por quadro |
 | Contrato `prepare.py` ↔ `sing.py` | Validado com áudio sintético |
-| `db.py`, `jobs.py`, providers, ingest | 57 verificações |
+| `db.py`, `jobs.py`, providers, ingest | 69 verificações |
 | `prepare.py` executando de fato | **Nunca rodado.** Precisa de GPU |
 | `sing.py` executando de fato | **Nunca rodado.** Precisa de microfone |
 | Scoring contra voz humana real | **Nunca feito.** É a pendência principal |

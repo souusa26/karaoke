@@ -12,10 +12,16 @@ O que ele faz:
   de quem canta com a voz original da gravação, ao vivo, enquanto a música toca.
 - **Sua voz no fone** junto com a música, com eco de estúdio e afinador
   automático (só no fone; a nota usa a voz sem efeito).
-- **Quatro níveis de dificuldade:** Fácil, Médio, Difícil e Muito difícil.
-- **Ranking entre pessoas** e **dupla** com dois microfones.
+- **Cinco níveis de dificuldade**, de Muito fácil a Muito difícil, cada um com
+  o seu ranking: um 90 no fácil não passa na frente de um 58 no difícil.
+- **Ranking entre pessoas**, da festa ou de sempre, e **dupla** com dois microfones.
+  Com caixa de som a nota também vale, e leva um sinal no ranking.
 - **Fila pelo celular.** Os convidados leem um QR, escolhem a música, entram na
-  fila, tiram uma foto opcional e veem o ranking.
+  fila, tiram uma foto opcional e veem o ranking. O celular avisa quando a vez
+  chega, e quem mudou de ideia desiste do próprio pedido. Também dá para deixar
+  um comentário ou avisar de um erro, que só quem tem o PIN lê.
+- **Aguenta queda de internet.** Com a biblioteca no desktop de casa, a música
+  que já foi baixada toca mesmo sem conexão, e a nota sobe quando ela volta.
 
 ## Telas
 
@@ -27,8 +33,8 @@ cima, a letra palavra por palavra e a nota parcial.
 
 ![Tela de execução](karaoke-docs/imagens/execucao.png)
 
-**Fim da música:** nota geral, as cinco dimensões avaliadas e o QR para o
-próximo entrar na fila.
+**Fim da música:** nota geral, afinação, ritmo, estabilidade e cobertura, o lugar
+no ranking e o QR para entrar na fila.
 
 ![Fim de música](karaoke-docs/imagens/fim-de-musica.png)
 
@@ -40,11 +46,11 @@ próximo entrar na fila.
 
 **No celular dos convidados**, depois de ler o QR: entrar com o nome (e uma
 foto opcional), pedir a música, buscar e baixar uma que não está na
-biblioteca e acompanhar o ranking. Cada coisa tem a sua aba.
+biblioteca, acompanhar o ranking e deixar um feedback. Cada coisa tem a sua aba.
 
-| Entrar | Músicas | Baixar | Ranking |
-|---|---|---|---|
-| <img src="karaoke-docs/imagens/celular-entrar.jpg" width="200"> | <img src="karaoke-docs/imagens/celular-busca.jpg" width="200"> | <img src="karaoke-docs/imagens/celular-baixar.jpg" width="200"> | <img src="karaoke-docs/imagens/celular-ranking.jpg" width="200"> |
+| Entrar | Músicas | Baixar | Ranking | Feedback |
+|---|---|---|---|---|
+| <img src="karaoke-docs/imagens/celular-entrar.jpg" width="160"> | <img src="karaoke-docs/imagens/celular-busca.jpg" width="160"> | <img src="karaoke-docs/imagens/celular-baixar.jpg" width="160"> | <img src="karaoke-docs/imagens/celular-ranking.jpg" width="160"> | <img src="karaoke-docs/imagens/celular-feedback.jpg" width="160"> |
 
 **Configurações > Áudio:** retorno da voz, eco, afinador e dificuldade.
 
@@ -89,7 +95,9 @@ Ficam **fora do repositório** (ver `.gitignore`): ambientes Python
 (`.venv-*`), músicas e pacotes preparados (`musicas/`, `pacotes/`,
 `preparado/`, direito autoral), bancos e fotos dos convidados (`data/`),
 configurações locais (`settings.json`), o resumo do PIN (`pin-padrao.json`),
-logs e zips gerados. Também ficam fora a `lixeira/` (o que o app remove vai para lá, recuperável)
+logs e zips gerados. Também ficam fora a `lixeira/` (o que o app remove vai para lá, recuperável),
+a `rollback/` (volta para antes das correções de 22/12/2026 e dos ajustes de
+22 e 23/12/2026, cada uma com `LEIA-ME.txt`)
 e a cópia instalada do notebook em `preparacao-ambiente/Fora da rede/karaoke-notebook/`.
 
 Na pasta `preparado/` fica um pacote de música usado como biblioteca e pelos
@@ -123,8 +131,9 @@ cd karaoke-slice;  ..\.venv-server\Scripts\python.exe test_slice.py
 cd karaoke-server; ..\.venv-server\Scripts\python.exe test_server.py
 ```
 
-Hoje: 113 verificações no cliente, 57 no servidor e 15 performances sintéticas
-na fatia, todas passando.
+Hoje: 341 verificações no cliente (as partes rodam em paralelo, cerca de 1 min;
+`test_client.py fila pin` roda só essas partes), 69 no servidor e 13 na fatia,
+sobre 15 performances sintéticas. Todas passando em 23/12/2026.
 
 ## Documentação
 
@@ -138,6 +147,7 @@ Comece por `karaoke-docs/INDEX.md`.
 | `karaoke-docs/FRONTEND.md` | Stack, design e arquitetura de tempo real do app |
 | `karaoke-docs/AGENTE.md` | Regras para quem (pessoa ou IA) continuar o código |
 | `karaoke-docs/NOVA-FONTE-DE-MUSICA.md` | Passo a passo e prompt para pedir a um agente uma nova fonte de busca e download |
+| `karaoke-docs/AVALIACAO-2026-12-22.md` | Avaliação do app por área, com medidas e o que fazer antes da próxima festa |
 | `*/README.md` | Decisões e uso de cada pacote |
 
 ## Limitações conhecidas
@@ -147,4 +157,4 @@ Comece por `karaoke-docs/INDEX.md`.
 - Letra: nenhuma fonte é completa. O app transcreve o que falta e avisa os
   trechos de voz que continuam sem letra; dá para colar a letra certa em
   Biblioteca > Letra.
-- Transposição de tom e mudança de andamento não existem.
+- O tom pode ser mudado antes de começar a música. Mudança de andamento não existe.
