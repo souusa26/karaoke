@@ -20,6 +20,7 @@ Rectangle {
     Text {
         id: label
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: root.text
         color: root.tone
         font.family: Typography.text

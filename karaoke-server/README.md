@@ -9,7 +9,7 @@ em que ordem, e registra o que aconteceu.
 
 A separação é proposital. Com a fila entregando jobs em vez de executá-los,
 todo o escalonamento fica testável sem GPU, sem rede e sem Demucs instalado.
-`test_server.py` roda em segundos e cobre 46 verificações.
+`test_server.py` roda em segundos e cobre 69 verificações.
 
 ## API para o notebook (10/12/2026)
 
@@ -25,8 +25,13 @@ módulos do cliente (biblioteca, preparo, capas, busca). Escuta só em
 | `instalar-inicio-automatico.ps1` | Como administrador: tarefa "Karaoke Servidor" no logon e regra de firewall só para 100.64.0.0/10. `-Remover` desfaz |
 
 Log em `logs/api.log`. Rotas: `/api/health`, `/api/state`, `/api/rpc` (lista
-fechada de métodos), arquivos da música (`?flac=1`), preparo, upload, busca,
-download e capas.
+fechada de métodos), arquivos da música (`?fmt=ogg`; `?flac=1` para notebook com
+versão antiga), preparo, upload, busca, download e capas.
+
+O áudio comprimido fica em `data/transfer`, um por música. Pode ser apagado: o
+servidor refaz quando alguém pede. Pedido de alteração vindo de página aberta no
+navegador é recusado (403); o app não é afetado. O banco ganha uma cópia por dia
+de uso em `karaoke-client/data/backup`.
 
 ## Arquivos
 

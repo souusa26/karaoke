@@ -6,7 +6,7 @@ import "../theme"
 import "../components"
 
 // Configuracoes (FRONTEND.md 7.6), tela de perto. Abas Microfone, Audio,
-// Rede, Sobre. O que e de dispositivo (gate, latencia) fica salvo por
+// Musicas, Rede, Sobre. O que e de dispositivo (gate, latencia) fica salvo por
 // microfone e por par microfone/fone, nunca global (5.5).
 Item {
     id: root
@@ -27,6 +27,46 @@ Item {
         color: Theme.textSecondary
         font.family: Typography.text
         font.pixelSize: Typography.caption
+    }
+    // Conteudo de uma aba. Rola quando nao cabe e empilha os paineis em tela
+    // estreita: em 1440x900 a dificuldade da nota ficava 149 px abaixo da
+    // janela, sem como chegar nela (22/12/2026)
+    component TabPage: Flickable {
+        id: page
+        default property alias panels: cols.data
+        readonly property bool needsBar: cols.implicitHeight > height
+        contentWidth: width
+        contentHeight: cols.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: NeonScrollBar { area: page }
+        GridLayout {
+            id: cols
+            width: page.width - (page.needsBar ? Theme.s5 : 0)
+            columns: page.width >= 1080 ? 3 : 1
+            columnSpacing: Theme.s5
+            rowSpacing: Theme.s5
+            // empilhados, os cartoes de largura fixa ocupam a largura toda, soltos ou
+            // dentro de uma coluna. Cartao sem largura fixa ja acompanha a coluna dele
+            // (aba Audio): mexer nele aqui o deixava com largura zero
+            function fit() { stretch(cols) }
+            function stretch(box) {
+                for (var i = 0; i < box.children.length; i++) {
+                    var c = box.children[i]
+                    if (c.title === undefined) { if (box === cols) stretch(c) }
+                    else if (c.Layout.preferredWidth > 0) c.Layout.fillWidth = columns === 1
+                }
+            }
+            onColumnsChanged: fit()
+            Component.onCompleted: fit()
+        }
+    }
+    // Tarefa de manutencao: o que ela faz, em palavras de quem organiza, e o botao
+    component Chore: RowLayout {
+        property alias note: choreNote.text
+        Layout.fillWidth: true
+        spacing: Theme.s4
+        Label { id: choreNote; Layout.fillWidth: true; wrapMode: Text.WordWrap }
     }
     component Value: Text {
         color: Theme.textPrimary
@@ -68,13 +108,13 @@ Item {
         }
 
         StackLayout {
+            objectName: "settingsTabs"
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: root.tab
 
             // ================= Microfone
-            RowLayout {
-                spacing: Theme.s5
+            TabPage {
                 Panel {
                     title: "Dispositivos"
                     subtitle: "Os mesmos da tela de teste de microfone. Trocar aqui troca lá."
@@ -112,11 +152,21 @@ Item {
                         currentIndex: audio.outputIndex
                         onActivated: (i) => audio.setOutput(i)
                     }
-                    NeonButton {
+                    Flow {
+                        Layout.fillWidth: true
                         Layout.topMargin: Theme.s3
-                        accent: Theme.neonCyan
-                        text: "Abrir teste de microfone"
-                        onClicked: root.goToMicTest()
+                        spacing: Theme.s3
+                        NeonButton {
+                            accent: Theme.neonCyan
+                            text: "Abrir teste de microfone"
+                            onClicked: root.goToMicTest()
+                        }
+                        NeonButton {
+                            objectName: "refreshDevices"
+                            enabled: !audio.demo
+                            text: "Procurar aparelhos de novo"
+                            onClicked: app.refreshDevices()
+                        }
                     }
                 }
                 Panel {
@@ -157,13 +207,15 @@ Item {
             }
 
             // ================= Audio
-            RowLayout {
+            TabPage {
+                ColumnLayout {
+                Layout.preferredWidth: 520
+                Layout.alignment: Qt.AlignTop
                 spacing: Theme.s5
                 Panel {
-                    title: "Mistura"
-                    subtitle: "Vale a partir da próxima música: a mistura é feita antes de tocar."
-                    Layout.preferredWidth: 520
-                    Layout.alignment: Qt.AlignTop
+                    title: "Volume da música"
+                    subtitle: "Muda na hora, até no meio da música."
+                    Layout.fillWidth: true
                     RowLayout {
                         Layout.fillWidth: true
                         Label { text: "Instrumental"; Layout.fillWidth: true }
@@ -199,6 +251,45 @@ Item {
                         font.pixelSize: Typography.caption
                     }
                 }
+                // Festa com a voz ligada direto na caixa, sem cabo de volta para o computador
+                Panel {
+                    objectName: "roomPanel"
+                    title: "Ouvir a caixa de som"
+                    subtitle: "Para quando o microfone de quem canta está ligado na caixa, e não no computador. O microfone do notebook ouve a caixa, o programa desconta a música e dá a nota só pela voz."
+                    Layout.fillWidth: true
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: "Descontar a música da caixa"; Layout.fillWidth: true }
+                        NeonButton {
+                            objectName: "roomButton"
+                            text: perform.roomOn ? "Ligado" : "Desligado"
+                            active: perform.roomOn
+                            accent: Theme.neonCyan
+                            onClicked: perform.setRoomOn(!perform.roomOn)
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: perform.roomOn
+                              ? "Vale a partir da próxima música. Em Configurações > Microfone, escolha como entrada o microfone do notebook e deixe o notebook perto da caixa. O retorno do microfone fica mudo, para não dar microfonia."
+                              : "Desligado, a nota usa o microfone escolhido do jeito comum."
+                        color: Theme.textMuted
+                        font.family: Typography.text
+                        font.pixelSize: Typography.caption
+                    }
+                    Text {
+                        objectName: "roomReport"
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        visible: perform.roomOn && text !== ""
+                        text: perform.roomReport
+                        color: Theme.textPrimary
+                        font.family: Typography.text
+                        font.pixelSize: Typography.caption
+                    }
+                }
+                }
                 ColumnLayout {
                     Layout.preferredWidth: 520
                     Layout.alignment: Qt.AlignTop
@@ -211,8 +302,9 @@ Item {
                             Layout.fillWidth: true
                             Label { text: "Retorno do microfone"; Layout.fillWidth: true }
                             NeonButton {
-                                text: perform.monitorOn ? "Ligado" : "Desligado"
-                                active: perform.monitorOn
+                                text: perform.roomOn ? "Mudo: ouvindo a caixa" : perform.monitorOn ? "Ligado" : "Desligado"
+                                active: perform.monitorOn && !perform.roomOn
+                                enabled: !perform.roomOn
                                 accent: Theme.neonCyan
                                 onClicked: perform.setMonitorOn(!perform.monitorOn)
                             }
@@ -292,6 +384,21 @@ Item {
                         }
                     }
                     Panel {
+                        title: "Fim da música"
+                        subtitle: "Rufar de tambores enquanto a nota conta, prato e aplausos. Os sons são gerados pelo próprio app."
+                        Layout.fillWidth: true
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Rufar e aplausos no fim"; Layout.fillWidth: true }
+                            NeonButton {
+                                text: app.endSound ? "Ligado" : "Desligado"
+                                active: app.endSound
+                                accent: Theme.neonCyan
+                                onClicked: app.setEndSound(!app.endSound)
+                            }
+                        }
+                    }
+                    Panel {
                         title: "Dificuldade da nota"
                         subtitle: "Vale a partir da próxima música. Muito difícil é a régua original; nos outros níveis a afinação e o ritmo têm mais folga e fica mais fácil pontuar."
                         Layout.fillWidth: true
@@ -311,7 +418,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            text: "O nível fica gravado em cada nota e aparece no fim da música e no ranking. Transposição e andamento ainda não existem."
+                            text: "O nível fica gravado em cada nota e aparece no fim da música e no ranking. O tom muda antes de começar cada música (botões − e + na tela Cantar)."
                             color: Theme.textMuted
                             font.family: Typography.text
                             font.pixelSize: Typography.caption
@@ -321,67 +428,101 @@ Item {
                 Item { Layout.fillWidth: true }
             }
 
-            // ================= Musicas: capas, papel de parede, fontes
-            RowLayout {
-                spacing: Theme.s5
-                Panel {
-                    title: "Papel de parede durante a música"
-                    subtitle: "A capa da música, desfocada, atrás da pista e da letra."
-                    Layout.preferredWidth: 520
+            // ================= Musicas: manutencao, papel de parede, capas, fontes
+            TabPage {
+                ColumnLayout {
                     Layout.alignment: Qt.AlignTop
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Mostrar a capa como papel de parede"; Layout.fillWidth: true }
-                        NeonButton {
-                            text: app.wallpaperEnabled ? "Ligado" : "Desligado"
-                            primary: app.wallpaperEnabled
+                    spacing: Theme.s5
+                    Panel {
+                        objectName: "libraryCare"
+                        title: "Cuidar da biblioteca"
+                        subtitle: "Para fazer antes da festa. Pode repetir: o que já está pronto é pulado."
+                        Layout.preferredWidth: 520
+                        Chore {
+                            note: "Procura músicas novas na pasta do karaokê"
+                            NeonButton { text: "Atualizar biblioteca"; accent: Theme.neonCyan; onClicked: app.rescan() }
+                        }
+                        // Tira a demora da primeira vez: no notebook ligado ao servidor,
+                        // baixa todas as musicas para ca; mede o volume que faltar.
+                        Chore {
+                            note: "Tira a demora do primeiro play. No notebook, baixa as músicas para tocar sem internet"
+                            NeonButton {
+                                objectName: "prepareAllButton"
+                                text: app.warmBusy ? "Preparando " + app.warmStatus : "Preparar todas as músicas"
+                                accent: Theme.neonViolet
+                                enabled: !app.warmBusy
+                                onClicked: app.prepareAll()
+                            }
+                        }
+                        Chore {
+                            note: "Faz a letra acender sílaba por sílaba nas músicas em que isso ainda falta"
+                            NeonButton {
+                                objectName: "syllablesAllButton"
+                                text: app.sylBusy ? "Sílabas " + app.sylStatus : "Sílabas em todas"
+                                accent: Theme.neonViolet
+                                enabled: !app.sylBusy
+                                onClicked: app.syllablesAll()
+                            }
+                        }
+                    }
+                    Panel {
+                        title: "Papel de parede durante a música"
+                        subtitle: "A capa da música, desfocada, atrás da pista e da letra."
+                        Layout.preferredWidth: 520
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Mostrar a capa como papel de parede"; Layout.fillWidth: true }
+                            NeonButton {
+                                text: app.wallpaperEnabled ? "Ligado" : "Desligado"
+                                primary: app.wallpaperEnabled
+                                accent: Theme.neonMagenta
+                                onClicked: app.setWallpaper(!app.wallpaperEnabled, opac.value)
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Opacidade"; Layout.fillWidth: true }
+                            Value { text: Math.round(opac.value * 100) + "%" }
+                        }
+                        NeonSlider {
+                            id: opac
+                            Layout.fillWidth: true
+                            enabled: app.wallpaperEnabled
                             accent: Theme.neonMagenta
-                            onClicked: app.setWallpaper(!app.wallpaperEnabled, opac.value)
+                            from: 0.05; to: 1; stepSize: 0.05
+                            value: app.wallpaperOpacity
+                            onMoved: app.setWallpaper(true, value)
                         }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Opacidade"; Layout.fillWidth: true }
-                        Value { text: Math.round(opac.value * 100) + "%" }
-                    }
-                    NeonSlider {
-                        id: opac
-                        Layout.fillWidth: true
-                        enabled: app.wallpaperEnabled
-                        accent: Theme.neonMagenta
-                        from: 0.05; to: 1; stepSize: 0.05
-                        value: app.wallpaperOpacity
-                        onMoved: app.setWallpaper(true, value)
-                    }
-                    // previa: o mesmo desfoque e a mesma opacidade da tela da musica
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 220
-                        radius: Theme.radiusMd
-                        color: Theme.bgDeep
-                        clip: true
-                        Image {
-                            id: prevImg
-                            anchors.fill: parent
-                            source: root.sampleBanner
-                            fillMode: Image.PreserveAspectCrop
-                            sourceSize.width: 640
-                            visible: false
-                        }
-                        MultiEffect {
-                            anchors.fill: parent
-                            source: prevImg
-                            visible: app.wallpaperEnabled && prevImg.status === Image.Ready
-                            opacity: opac.value
-                            blurEnabled: true; blur: 1.0; blurMax: 64; saturation: -0.2
-                        }
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.sampleBanner ? "assim fica a letra" : "nenhuma música com capa ainda"
-                            color: Theme.textPrimary
-                            font.family: Typography.display
-                            font.pixelSize: 30
-                            font.weight: Font.Black
+                        // previa: o mesmo desfoque e a mesma opacidade da tela da musica
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 220
+                            radius: Theme.radiusMd
+                            color: Theme.bgDeep
+                            clip: true
+                            Image {
+                                id: prevImg
+                                anchors.fill: parent
+                                source: root.sampleBanner
+                                fillMode: Image.PreserveAspectCrop
+                                sourceSize.width: 640
+                                visible: false
+                            }
+                            MultiEffect {
+                                anchors.fill: parent
+                                source: prevImg
+                                visible: app.wallpaperEnabled && prevImg.status === Image.Ready
+                                opacity: opac.value
+                                blurEnabled: true; blur: 1.0; blurMax: 64; saturation: -0.2
+                            }
+                            Text {
+                                anchors.centerIn: parent
+                                text: root.sampleBanner ? "assim fica a letra" : "nenhuma música com capa ainda"
+                                color: Theme.textPrimary
+                                font.family: Typography.display
+                                font.pixelSize: 30
+                                font.weight: Font.Black
+                            }
                         }
                     }
                 }
@@ -404,8 +545,8 @@ Item {
                     }
                     Panel {
                         id: pinPanel
-                        title: "PIN para remover músicas"
-                        subtitle: "Pedido ao remover uma música da biblioteca."
+                        title: "PIN de quem organiza"
+                        subtitle: "Pedido para remover ou renomear música, zerar o ranking e liberar o controle da TV num celular."
                         Layout.preferredWidth: 520
                         property string msg: ""
                         RowLayout {
@@ -466,26 +607,6 @@ Item {
                         title: "Fontes para baixar música"
                         subtitle: "A busca na internet usa só o YouTube, pela API local em Go (padrão: http://localhost:8090). Os vídeos não têm licença verificada e o áudio é MP3 comprimido."
                         Layout.preferredWidth: 520
-                        Label { text: "client_id do Jamendo"; visible: false }   // Jamendo desligado em 11/12/2026
-                        TextField {
-                            id: jamField
-                            visible: false
-                            Layout.fillWidth: true
-                            implicitHeight: 40
-                            text: app.jamendoId
-                            placeholderText: "cole aqui o client_id"
-                            color: Theme.textPrimary
-                            placeholderTextColor: Theme.textMuted
-                            font.family: Typography.mono
-                            font.pixelSize: Typography.monoSize
-                            onEditingFinished: app.setJamendoId(text)
-                            background: Rectangle {
-                                radius: Theme.radiusMd
-                                color: Theme.bgElevated
-                                border.width: jamField.activeFocus ? 2 : 1
-                                border.color: jamField.activeFocus ? Theme.neonMagenta : Theme.withAlpha(Theme.textMuted, 0.6)
-                            }
-                        }
                         Label { text: "Endereço da API do YouTube" }
                         TextField {
                             id: ytField
@@ -519,8 +640,7 @@ Item {
             }
 
             // ================= Rede
-            RowLayout {
-                spacing: Theme.s5
+            TabPage {
                 Panel {
                     title: "Página dos convidados"
                     subtitle: "Servida por este app, na rede local. Celulares precisam estar no mesmo Wi-Fi."
@@ -530,6 +650,7 @@ Item {
                         Layout.fillWidth: true
                         Rectangle { width: 10; height: 10; radius: 5; color: app.network.running ? Theme.neonCyan : Theme.neonRed }
                         Text {
+                            textFormat: Text.PlainText
                             text: app.network.running ? "no ar" : ("fora do ar" + (app.network.error ? ": " + app.network.error : ""))
                             color: Theme.textPrimary
                             font.family: Typography.text
@@ -587,7 +708,7 @@ Item {
             }
 
             // ================= Sobre
-            RowLayout {
+            TabPage {
                 Panel {
                     title: "Sobre"
                     Layout.preferredWidth: 720

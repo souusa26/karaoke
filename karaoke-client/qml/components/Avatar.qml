@@ -20,6 +20,7 @@ Rectangle {
     Text {
         anchors.centerIn: parent
         visible: pic.status !== Image.Ready
+        textFormat: Text.PlainText
         text: av.name.charAt(0).toUpperCase()
         color: Theme.textPrimary
         font.family: Typography.display

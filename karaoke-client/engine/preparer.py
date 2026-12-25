@@ -12,6 +12,7 @@ porcentagem medida: separacao e a etapa longa.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
@@ -45,6 +46,26 @@ def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:60] or "musica"
 
 
+def package_dir(src: Path) -> Path:
+    """Pasta do pacote desta musica: a mesma se ela ja foi preparada, senao uma
+    livre. slug() corta em 60 letras e vira "musica" para nome sem letra latina,
+    entao duas musicas podem cair no mesmo nome, e a segunda apagava a primeira."""
+    base, free = slug(src.stem), None
+    for n in range(1, 1000):
+        d = OUT_ROOT / (base if n == 1 else f"{base}-{n}")
+        if not d.exists():
+            return free or d
+        try:
+            owner = json.loads((d / "meta.json").read_text(encoding="utf-8")).get("source")
+        except (OSError, ValueError, AttributeError):
+            owner = None
+        if owner == src.name:
+            return d
+        if owner is None and not (d / "reference.npz").exists():
+            free = free or d          # sobra de um preparo que nao terminou
+    return free or OUT_ROOT / f"{base}-{int(src.stat().st_mtime)}"
+
+
 def source_info(src: Path) -> dict:
     """Metadados gravados pelo downloader ao lado do audio (.source.json)."""
     try:
@@ -63,6 +84,9 @@ class Preparer:
         self.jobs: dict[str, dict] = {}     # caminho do audio -> estado
         self._queue: deque[Path] = deque()
         self._lock = threading.Lock()
+        # letra e silabas usam a placa de video: um trabalho por vez, os
+        # outros esperam "na fila" (o botao "Silabas em todas" pede dezenas)
+        self._lyrics_gpu = threading.Lock()
         self._running = False
 
     def pending_sources(self, known_sources: set[str]) -> list[Path]:
@@ -86,16 +110,35 @@ class Preparer:
         if start:
             threading.Thread(target=self._worker, daemon=True).start()
 
-    def redo_lyrics(self, pkg_dir: Path, key: str, text: str | None = None) -> None:
+    def lyrics_versions(self, pkg_dir: Path) -> list[dict]:
+        """Letras que o LRCLIB tem para a musica, com quanto cada uma bate com
+        a voz (lyrics.py --versions). Bloqueia: chame fora da interface. Na
+        primeira vez transcreve a voz (alguns segundos na placa de video)."""
+        proc = subprocess.run([str(SERVER_PY), "-u", str(LYRICS), str(pkg_dir), "--versions"],
+                              cwd=str(LYRICS.parent), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=600,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for line in proc.stdout.splitlines():
+            if line.startswith("VERSOES "):
+                return json.loads(line[len("VERSOES "):])
+        tail = [l for l in (proc.stdout + proc.stderr).splitlines() if l.strip()]
+        raise RuntimeError(tail[-1][:300] if tail else f"código {proc.returncode}")
+
+    def redo_lyrics(self, pkg_dir: Path, key: str, text: str | None = None,
+                    lrclib_id: int | None = None, syllables: bool = False) -> None:
         """Refaz a letra de um pacote pronto, numa thread. text: letra colada
-        pela pessoa (uma linha por linha); None = busca de novo no LRCLIB.
+        pela pessoa (uma linha por linha); lrclib_id: versao do LRCLIB
+        escolhida na lista; nenhum dos dois = busca de novo no LRCLIB.
+        syllables: so mede o tempo de cada silaba da letra que ja existe
+        (preenchimento silaba por silaba), sem mexer no resto.
         Nos dois casos os trechos cantados que ficarem sem letra sao
         transcritos. Estado em self.jobs[key]."""
         with self._lock:
             j = self.jobs.get(key)
             if j and j["state"] in ("pending", "running"):
                 return
-            self.jobs[key] = {"state": "running", "fraction": 0.1, "stage": "refazendo a letra",
+            stage = "medindo as sílabas" if syllables else "refazendo a letra"
+            self.jobs[key] = {"state": "pending", "fraction": 0.0, "stage": "na fila: " + stage,
                               "error": "", "kind": "letra"}
         self.on_change()
 
@@ -103,12 +146,23 @@ class Preparer:
             import tempfile
             cmd = [str(SERVER_PY), "-u", str(LYRICS), str(pkg_dir)]
             tmp = None
-            if text is not None:
-                tmp = Path(tempfile.mkstemp(suffix=".txt", prefix="letra-")[1])
-                tmp.write_text(text, encoding="utf-8")
-                cmd += ["--text", str(tmp)]
             tail: deque[str] = deque(maxlen=12)
+            self._lyrics_gpu.acquire()
+            self._set(key, state="running", fraction=0.1, stage=stage)
             try:
+                if syllables:
+                    cmd += ["--syllables"]
+                elif text is not None:
+                    # mkstemp devolve o arquivo ABERTO. No Windows, arquivo aberto
+                    # nao pode ser apagado: o unlink la embaixo falhava, a thread
+                    # morria e a letra colada ficava "refazendo" para sempre.
+                    fd, name = tempfile.mkstemp(suffix=".txt", prefix="letra-")
+                    os.close(fd)
+                    tmp = Path(name)
+                    tmp.write_text(text, encoding="utf-8")
+                    cmd += ["--text", str(tmp)]
+                elif lrclib_id:
+                    cmd += ["--lrclib-id", str(int(lrclib_id))]
                 proc = subprocess.Popen(cmd, cwd=str(LYRICS.parent), stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                         errors="replace",
@@ -117,13 +171,18 @@ class Preparer:
                     if line.strip():
                         tail.append(line.strip())
                 code = proc.wait()
-            except OSError as e:
+            except Exception as e:     # qualquer falha vira "falhou", nunca espera sem fim
                 code, tail = -1, deque([str(e)])
             finally:
+                self._lyrics_gpu.release()
                 if tmp:
-                    tmp.unlink(missing_ok=True)
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass          # sobra no TEMP nao pode travar o estado
             if code == 0:
-                self._set(key, state="done", fraction=1.0, stage="letra pronta", registered=True)
+                self._set(key, state="done", fraction=1.0,
+                          stage="sílabas prontas" if syllables else "letra pronta", registered=True)
             else:
                 last = next((l for l in reversed(tail) if "Error" in l or "erro" in l.lower()),
                             tail[-1] if tail else f"código {code}")
@@ -138,7 +197,10 @@ class Preparer:
                     self._running = False
                     return
                 src = self._queue.popleft()
-            self._run(src)
+            try:
+                self._run(src)
+            except Exception as e:     # um arquivo estranho nao para a fila inteira
+                self._set(str(src), state="failed", error=f"{type(e).__name__}: {e}"[:300])
 
     def _set(self, key: str, **kv) -> None:
         with self._lock:
@@ -147,7 +209,7 @@ class Preparer:
 
     def _run(self, src: Path) -> None:
         key = str(src)
-        out = OUT_ROOT / slug(src.stem)
+        out = package_dir(src)
         self._set(key, state="running", stage="começando", fraction=0.02)
         tail: deque[str] = deque(maxlen=12)
         cmd = [str(SERVER_PY), "-u", str(PREPARE), str(src), "--out", str(out)]

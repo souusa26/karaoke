@@ -90,16 +90,18 @@ def test_db(tmp: Path) -> None:
     db.save_performance(a, s1, bk, contour_path="c1.npz")
     db.save_performance(a, s1, {**bk, "total": 91.0}, contour_path="c2.npz")
     db.save_performance(a, outro, {**bk, "total": 88.0}, contour_path="c3.npz")
-    db.save_performance(a, outro, {**bk, "total": 99.0}, contour_path="c4.npz", bleed=0.95)
+    heard = db.save_performance(a, outro, {**bk, "total": 90.0}, contour_path="c4.npz", bleed=0.95)
+    told = db.save_performance(a, outro, {**bk, "total": 89.0, "heard_speaker": False}, contour_path="c5.npz", bleed=0.95)
 
     rank = db.ranking(song_id=a)
     check("ranking usa a melhor nota, nao a media",
           rank[0]["name"] == "João Carlos" and abs(rank[0]["best"] - 91.0) < .01,
           f"{rank[0]['name']} {rank[0]['best']}")
-    check("performance com vazamento de caixa fica fora do ranking",
-          all(r["best"] < 99.0 for r in rank))
+    marks = {r["id"]: r["heard_speaker"] for r in db.q("SELECT id, heard_speaker FROM performances")}
+    check("nota com caixa de som entra no ranking e leva a marca; quem cantou decide",
+          rank[1]["best"] == 90.0 and marks[heard] == 1 and marks[told] == 0 and sum(marks.values()) == 1, str(marks))
     check("recalculo encontra as performances de versao antiga",
-          len(db.performances_to_rescore(version=2)) == 4)
+          len(db.performances_to_rescore(version=2)) == 5)
     db.close()
 
 

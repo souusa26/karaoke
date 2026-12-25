@@ -14,6 +14,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import ctypes
 import sys
 import time
 from pathlib import Path
@@ -67,6 +68,19 @@ class TypeFamilies(QObject):
         return self._mono
 
 
+def keep_screen_on() -> bool:
+    """Pede ao Windows para nao apagar a tela nem dormir com o app aberto.
+    Durante uma musica ninguem toca no mouse nem no teclado, e a TV escurecia no
+    meio do canto: na bateria o padrao medido foi 3 min (22/12/2026). O pedido
+    vale so para esta thread e acaba sozinho quando o app fecha."""
+    ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED, ES_CONTINUOUS = 0x1, 0x2, 0x80000000
+    try:
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(
+            ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+    except (AttributeError, OSError):        # fora do Windows
+        return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Cliente do karaoke")
     ap.add_argument("--demo", action="store_true", help="voz sintetica, sem microfone")
@@ -114,8 +128,12 @@ def main() -> int:
     if args.screen:
         win.setProperty("current", SCREENS.index(args.screen))
     print(f"app aberto em {(time.perf_counter() - T_START) * 1000:.0f} ms")
+    if not args.screenshot:
+        keep_screen_on()
+    # depois da janela: nem a copia do banco nem a pagina dos convidados
+    # atrasam a abertura
+    QTimer.singleShot(0, appb.backup_database)
     if not args.no_guests:
-        # depois da janela: a pagina dos convidados nao atrasa a abertura
         QTimer.singleShot(0, appb.start_guest_server)
 
     if args.play:

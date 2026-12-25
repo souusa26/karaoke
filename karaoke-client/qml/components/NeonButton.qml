@@ -42,9 +42,22 @@ Item {
         Behavior on color { ColorAnimation { duration: Theme.quick } }
     }
 
+    // Anel de selecao: aparece quando o botao recebe o foco pelo teclado ou
+    // pelas setas do controle remoto no celular
+    Rectangle {
+        anchors.fill: face
+        anchors.margins: -6
+        radius: face.radius
+        color: "transparent"
+        border.color: Theme.textPrimary
+        border.width: 3
+        visible: root.activeFocus
+    }
+
     Text {
         id: label
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: root.text
         color: root.primary ? Theme.textOnNeon : Theme.textPrimary
         font.family: Typography.text

@@ -43,6 +43,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import syllables as sylmod  # noqa: E402  (shared/: divisao em silabas e comecos de nota)
+
 LRCLIB = "https://lrclib.net/api"
 GENERIC = {"ao", "vivo", "live", "dvd", "remix", "version", "versao", "feat", "ft",
            "acustico", "acoustic", "oficial", "official", "clipe", "video", "audio"}
@@ -56,6 +59,21 @@ MIN_TITLE_HIT = 0.75
 DUR_TOL_S, DUR_TOL_FRAC = 30.0, 0.25
 USER_AGENT = "karaoke-local/0.1 (uso domestico)"
 LYRICS_VERSION = 2          # 2: trechos cantados sem letra no LRCLIB sao transcritos (Whisper)
+# 14/12/2026: musica baixada chega com titulo sujo ("Artista - Musica (Clipe
+# Oficial)", canal "Fulano - Topic"). A busca limpa os nomes e tenta varias
+# combinacoes; quando o artista da entrada nao bate (outra gravacao da mesma
+# musica, ou so o titulo achou), a letra so entra se bater com o que a
+# transcricao ouve na voz. Compara PARES de palavras seguidas: palavra solta
+# engana em ingles (outra "The Cure" dava 0,41 so com palavras comuns).
+# Medido em pares: letra certa 0,26 a 0,86 do que foi ouvido; letra de outra
+# musica no maximo 0,06 (incluindo outra "Romaria", cancao diferente com o
+# mesmo nome).
+HEARD_MIN = 0.15
+NAME_NOISE = re.compile(
+    r"[\(\[][^\)\]]*\b(visuali[sz]er|official|oficial|video|v[ií]deo|clipe|clip|lyrics?|letra|"
+    r"legendad[oa]|audio|[aá]udio|hd|4k|prod|remaster\w*|tradu[cç][aã]o|mv)\b[^\)\]]*[\)\]]", re.I)
+NAME_FEAT = re.compile(r"\s*[\(\[]?\b(feat|ft|part|participa[cç][aã]o)\b\.?\s.*$", re.I)
+NAME_SEP = re.compile(r"\s+[-–—|]\s+")
 
 # Limiares da verificacao. Valores iniciais, conferidos na primeira musica.
 WORD_SCORE_OK = 0.35       # palavra "confiante" no relatorio (so informativo)
@@ -152,6 +170,224 @@ def _queries(query: str) -> list[str]:
             if q not in out:
                 out.append(q)
     return out[:12]
+
+
+def _clean_name(x: str) -> str:
+    x = NAME_NOISE.sub(" ", x or "")
+    x = re.sub(r"\b(official|oficial)\s+(music\s+)?(video|v[ií]deo|audio|[aá]udio|clipe)\b", " ", x, flags=re.I)
+    x = re.sub(r"\b(clipe|v[ií]deo)\s+oficial\b", " ", x, flags=re.I)
+    x = re.sub(r"\s*-\s*topic\s*$|vevo\s*$", "", x, flags=re.I)
+    return " ".join(x.split()).strip(" -–—|,.")
+
+
+def name_pairs(artist: str | None, title: str | None, source: str = "") -> list[tuple[str, str]]:
+    """(artista, titulo) a tentar, do mais provavel ao menos: o que a fonte
+    deu, o titulo partido em "Artista - Musica" (e ao contrario) e o nome do
+    arquivo do mesmo jeito. Sem "feat." e sem "(Clipe Oficial)"."""
+    pairs: list[tuple[str, str]] = []
+
+    def add(a: str, t: str) -> None:
+        a, t = _clean_name(a), NAME_FEAT.sub("", _clean_name(t)).strip()
+        for tt in (t, " ".join(re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", t).split())):
+            if len(tt) >= 2 and (a, tt) not in pairs:
+                pairs.append((a, tt))
+
+    stem = Path(source).stem if source else ""
+    stem = re.sub(r"(\d{2,3}-?)?(ytshorts|savetube|y2mate|yt1s)\b.*$", "", stem, flags=re.I)
+    stem = re.sub(r"^\d{1,3}[.)]\s*", "", stem)              # "1. Artista - Musica"
+    for x in (title or "", stem):
+        parts = [q for q in NAME_SEP.split(_clean_name(x)) if q]
+        if len(parts) >= 2:
+            add(parts[0], " - ".join(parts[1:]))
+            add(parts[-1], " - ".join(parts[:-1]))
+        elif parts:
+            add(artist or "", parts[0])
+    if artist and title:
+        add(artist, title)
+    for a, t in list(pairs):                                    # so o primeiro artista
+        first = re.split(r"\s*(?:,|&|\bx\b|\band\b)\s*", NAME_FEAT.sub("", a), flags=re.I)[0]
+        if first and first != a:
+            add(first, t)
+    return pairs[:6]
+
+
+def transcribe_all(vocals: Path, device: str) -> str:
+    """A voz inteira em texto (Whisper), so para conferir a letra achada."""
+    import soundfile as sf
+    from scipy.signal import resample_poly
+    model = _whisper(device)
+    data, sr = sf.read(str(vocals), dtype="float32", always_2d=True)
+    x = resample_poly(data.mean(axis=1), 16000, sr).astype(np.float32)
+    # sem filtro de silencio: ele corta canto (Romaria: 19 palavras com, 69 sem)
+    segs, _ = model.transcribe(x, vad_filter=False, without_timestamps=True,
+                               condition_on_previous_text=False, beam_size=5)
+    return " ".join(sg.text for sg in segs)
+
+
+TRANSCRIPT = "voz-transcrita.txt"   # transcricao da voz inteira, guardada no pacote
+
+
+def heard_cached(pkg: Path, device: str) -> str:
+    """transcribe_all com cache no pacote: a segunda consulta e instantanea."""
+    f, v = pkg / TRANSCRIPT, pkg / "vocals.wav"
+    if f.exists() and v.exists() and f.stat().st_mtime >= v.stat().st_mtime:
+        return f.read_text(encoding="utf-8")
+    text = transcribe_all(v, device)
+    f.write_text(text, encoding="utf-8")
+    return text
+
+
+def _pairs(s: str) -> set[tuple[str, str]]:
+    t = unicodedata.normalize("NFKD", s.lower())
+    t = re.findall(r"[a-z0-9']+", "".join(c for c in t if not unicodedata.combining(c)))
+    return set(zip(t, t[1:]))
+
+
+def heard_score(heard: str, r: dict) -> float:
+    """Fracao dos pares de palavras ouvidos na voz que estao na letra."""
+    h = _pairs(heard)
+    c = _pairs(" ".join(x.text for x in parse_lrc(r.get("syncedLyrics") or r.get("plainLyrics") or "")))
+    return len(h & c) / len(h) if h else 0.0
+
+
+class _Lrclib:
+    """Coleta de entradas do LRCLIB para um nome, com os criterios da busca."""
+
+    def __init__(self, artist: str | None, title: str | None, source: str, duration: float,
+                 live_hint: bool) -> None:
+        self.pairs = name_pairs(artist, title, source)
+        self.want = _norm_words(" ".join([artist or "", title or "", Path(source).stem if source else ""]))
+        self.duration, self.live_hint = duration, live_hint
+        self.pool: dict[int, dict] = {}
+        self.asked = 0
+
+    def ask(self, params: dict) -> None:
+        self.asked += 1
+        try:
+            for r in _http_json(f"{LRCLIB}/search?" + urllib.parse.urlencode(params)):
+                if r.get("syncedLyrics") or r.get("plainLyrics"):
+                    for k in ("artistName", "trackName", "albumName"):   # alguns vem com BOM
+                        if isinstance(r.get(k), str):
+                            r[k] = r[k].replace("\ufeff", "").strip()
+                    self.pool[r["id"]] = r
+        except (OSError, ValueError):
+            pass
+
+    def title_hit(self, r: dict) -> float:
+        core = _norm_words(r.get("trackName", "")) - _norm_words(r.get("artistName", "")) - GENERIC - STOPWORDS
+        return len(core & self.want) / len(core) if core else 0.0
+
+    def artist_hit(self, r: dict) -> float:
+        core = _norm_words(r.get("artistName", "")) - GENERIC - STOPWORDS
+        return len(core & self.want) / len(core) if core else 0.0
+
+    def plausible(self, r: dict) -> bool:
+        if self.title_hit(r) < MIN_TITLE_HIT:
+            return False
+        d = float(r.get("duration") or 0)
+        return not d or abs(d - self.duration) <= max(DUR_TOL_S, DUR_TOL_FRAC * self.duration)
+
+    def rank(self, r: dict) -> tuple:
+        name = f"{r.get('artistName', '')} {r.get('trackName', '')} {r.get('albumName', '')}"
+        is_live = bool(re.search(r"ao vivo|live", name, re.I))
+        return (self.title_hit(r), self.artist_hit(r) >= 0.5, 1 if is_live == self.live_hint else 0,
+                1 if r.get("syncedLyrics") else 0, -abs(float(r.get("duration") or 0) - self.duration))
+
+    def exact(self) -> list[dict]:
+        return [r for r in self.pool.values() if self.plausible(r) and self.artist_hit(r) >= 0.5]
+
+    def gather(self, everything: bool = False) -> None:
+        """Pergunta em ordem: artista + titulo, frase solta, so o titulo. Para
+        no primeiro acerto exato, a nao ser que everything (lista de versoes)."""
+        done = lambda: not everything and self.exact()
+        for a, t in self.pairs:
+            if a:
+                self.ask({"artist_name": a, "track_name": t})
+            if done():
+                return
+        for q in _queries(" ".join(f"{a} {t}" for a, t in self.pairs[:1]) or "")[:4]:
+            self.ask({"q": q})
+            if done():
+                return
+        for t in list(dict.fromkeys(t for _a, t in self.pairs))[:3]:
+            self.ask({"track_name": t})
+
+
+def find_lyrics(artist: str | None, title: str | None, source: str, duration: float,
+                live_hint: bool, heard=None) -> tuple[dict | None, dict]:
+    """Procura no LRCLIB com varias combinacoes de nome. Entrada com titulo e
+    artista batendo entra direto; senao (outra gravacao, ou so o titulo
+    achou) entra so se bater com a voz: heard() devolve a transcricao.
+    Devolve (entrada ou None, como foi decidido)."""
+    L = _Lrclib(artist, title, source, duration, live_hint)
+    L.gather()
+    asked = L.asked
+    ok = L.exact()
+    if ok:
+        return max(ok, key=L.rank), {"by": "nome", "asked": asked}
+    cands = sorted((r for r in L.pool.values() if L.plausible(r)), key=L.rank, reverse=True)
+    if not cands:
+        return None, {"by": "nada achado", "asked": asked}
+    if heard is None:
+        return None, {"by": "sem conferencia", "asked": asked, "candidates": len(cands)}
+    try:
+        text = heard()
+    except Exception as e:                       # sem Whisper: nao arrisca letra de outra musica
+        return None, {"by": "conferencia falhou", "error": str(e)[:120], "asked": asked}
+    scored, seen = [], set()
+    for r in cands[:8]:
+        key = (r.get("plainLyrics") or r.get("syncedLyrics") or "")[:200]
+        if key in seen:
+            continue
+        seen.add(key)
+        scored.append((heard_score(text, r), r))
+    sc, best = max(scored, key=lambda x: (x[0], L.rank(x[1])))
+    info = {"by": "voz", "heard": round(sc, 2), "asked": asked, "candidates": len(scored)}
+    return (best, info) if sc >= HEARD_MIN else (None, {**info, "by": "recusada pela voz"})
+
+
+VERSION_TITLE_MIN = 0.5      # lista de versoes: mais solta que a busca automatica
+
+
+def lyrics_versions(artist: str | None, title: str | None, source: str, duration: float,
+                    heard=None, current_id: int | None = None, limit: int = 12) -> list[dict]:
+    """Todas as letras que o LRCLIB tem para a musica (estudio, ao vivo, outro
+    cantor), para a pessoa escolher no app. Cada uma com quanto bate com a voz
+    (0 a 1; None sem transcricao). Letras de texto igual aparecem uma vez."""
+    L = _Lrclib(artist, title, source, duration, False)
+    L.gather(everything=True)
+    try:
+        text = heard() if heard else None
+    except Exception:
+        text = None
+    out, seen = [], set()
+    rows = sorted((r for r in L.pool.values() if L.title_hit(r) >= VERSION_TITLE_MIN), key=L.rank, reverse=True)
+    for r in rows:
+        body = r.get("syncedLyrics") or r.get("plainLyrics") or ""
+        lines = [x.text for x in parse_lrc(body)]
+        key = " ".join(lines)[:400].lower()
+        if not lines or key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "id": r["id"], "artist": r.get("artistName") or "", "title": r.get("trackName") or "",
+            "album": r.get("albumName") or "", "duration": float(r.get("duration") or 0),
+            "synced": bool(r.get("syncedLyrics")), "lines": len(lines), "preview": lines[:2],
+            "heard": None if text is None else round(heard_score(text, r), 2),
+            "current": r["id"] == current_id,
+        })
+    out.sort(key=lambda v: (v["current"], -1 if v["heard"] is None else v["heard"]), reverse=True)
+    return out[:limit]
+
+
+def lrclib_by_id(lrclib_id: int) -> dict:
+    r = _http_json(f"{LRCLIB}/get/{int(lrclib_id)}")
+    for k in ("artistName", "trackName", "albumName"):
+        if isinstance(r.get(k), str):
+            r[k] = r[k].replace("\ufeff", "").strip()
+    if not (r.get("syncedLyrics") or r.get("plainLyrics")):
+        raise RuntimeError("essa versão do LRCLIB não tem letra")
+    return r
 
 
 def search_lrclib(artist: str | None, title: str | None, query: str | None,
@@ -464,6 +700,14 @@ def guess_language(lines: list[Line]) -> str | None:
 _WHISPER = None
 
 
+def auto_device(device: str) -> str:
+    """"auto": placa NVIDIA se houver, senao o processador (mais lento)."""
+    if device != "auto":
+        return device
+    import torch
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 def _whisper(device: str):
     global _WHISPER
     if _WHISPER is None:
@@ -682,7 +926,7 @@ def build_lines(lrc: list[LrcLine]) -> list[Line]:
 
 def prepare_lyrics(pkg: Path, artist: str | None = None, title: str | None = None,
                    text_file: Path | None = None, device: str = "cuda",
-                   no_fill: bool = False) -> dict:
+                   no_fill: bool = False, lrclib_id: int | None = None) -> dict:
     meta_path = pkg / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     ref = np.load(pkg / "reference.npz")
@@ -693,23 +937,40 @@ def prepare_lyrics(pkg: Path, artist: str | None = None, title: str | None = Non
     if text_file:
         lrc = parse_lrc(text_file.read_text(encoding="utf-8"))
         source = {"kind": "arquivo", "file": text_file.name}
+    elif lrclib_id:
+        # versao escolhida pela pessoa no app: entra como esta, sem mudar o nome
+        hit = lrclib_by_id(lrclib_id)
+        lrc = parse_lrc(hit.get("syncedLyrics") or hit.get("plainLyrics"))
+        source = {"kind": "lrclib", "id": hit["id"], "artist": hit["artistName"],
+                  "title": hit["trackName"], "album": hit.get("albumName"),
+                  "duration": hit.get("duration"), "synced": bool(hit.get("syncedLyrics")),
+                  "checked": {"by": "escolha"}}
     else:
         artist = artist or meta.get("artist")
         title = title or meta.get("title")
-        query = None if (artist and title) else guess_query(meta.get("source", ""))
         live = bool(re.search(r"ao.?vivo|live", meta.get("source", "") + (title or ""), re.I))
-        hit = search_lrclib(artist, title, query, duration, live)
+        hit, how = find_lyrics(artist, title, meta.get("source", ""), duration, live,
+                               heard=lambda: heard_cached(pkg, device))
+        print("letra:", how, flush=True)
         if hit:
             lrc = parse_lrc(hit.get("syncedLyrics") or hit.get("plainLyrics"))
             source = {"kind": "lrclib", "id": hit["id"], "artist": hit["artistName"],
                       "title": hit["trackName"], "album": hit.get("albumName"),
-                      "duration": hit.get("duration"), "synced": bool(hit.get("syncedLyrics"))}
+                      "duration": hit.get("duration"), "synced": bool(hit.get("syncedLyrics")),
+                      "checked": how}
             if not meta.get("name_locked"):          # nome escolhido no app (Renomear) fica
-                meta["artist"], meta["title"] = hit["artistName"], hit["trackName"]
+                if how.get("by") == "voz":
+                    # letra de outra gravacao: o titulo serve, o artista nao
+                    # (quem canta este arquivo e outra pessoa)
+                    guess = next((a for a, _t in name_pairs(artist, title, meta.get("source", "")) if a), "")
+                    meta["artist"], meta["title"] = artist or guess or None, hit["trackName"]
+                else:
+                    meta["artist"], meta["title"] = hit["artistName"], hit["trackName"]
         else:
             # Sem letra no LRCLIB: a musica inteira vira lacuna e e transcrita
             lrc = []
-            source = {"kind": "transcrita", "artist": artist or "", "title": title or meta.get("title", "")}
+            source = {"kind": "transcrita", "artist": artist or "", "title": title or meta.get("title", ""),
+                      "checked": how}
 
     vocals = pkg / "vocals.wav"
     lines = build_lines(lrc)
@@ -766,6 +1027,132 @@ def prepare_lyrics(pkg: Path, artist: str | None = None, title: str | None = Non
     return out
 
 
+# ---- silabas: o preenchimento da tela anda silaba por silaba -------------
+# Passo separado, sobre a letra ja pronta (botao "Silabas" na biblioteca):
+# o tempo de cada PALAVRA nao muda (ja foi conferido); so o que acontece
+# dentro dela. O alinhador mede cada letra na voz; a fronteira entre silabas
+# vira a fracao correspondente dentro da palavra. Depois a fronteira encaixa
+# no comeco de nota mais proximo da melodia (no canto cada silaba costuma
+# cair numa nota), se houver um a ate SYL_SNAP_S.
+SYL_VERSION = 1
+SYL_SNAP_S = 0.15          # distancia maxima ate o comeco de nota para encaixar
+SYL_MIN_S = 0.04           # silaba nunca menor que isto
+SYL_ALIGN_OVERLAP = 0.3    # palavra realinhada precisa cobrir isto da palavra salva
+
+
+def note_onsets(ref_midi: np.ndarray, hop: float) -> np.ndarray:
+    return sylmod.note_onsets(ref_midi, hop)
+
+
+def _char_times(emission, norms: list[str], dictionary: dict, frame0: int, spf: float):
+    """Inicio de cada letra de cada palavra (segundos), numa fatia da emissao."""
+    import torch
+    import torchaudio
+
+    seq = ["*"] + norms + ["*"]
+    targets = torch.tensor([[dictionary[c] for word in seq for c in word]], dtype=torch.int32)
+    if emission.shape[1] < targets.shape[1] * 2:
+        return None
+    ali, scores = torchaudio.functional.forced_align(emission, targets, blank=0)
+    spans = torchaudio.functional.merge_tokens(ali[0], scores[0].exp())
+    k, out = 1, []
+    for w in norms:
+        sp = spans[k:k + len(w)]
+        k += len(w)
+        out.append([((frame0 + x.start) * spf, (frame0 + x.end) * spf) for x in sp])
+    return out
+
+
+def _syllable_times(parts: list[str], t: float, e: float, chars, alphabet: set[str]) -> tuple[list[float], bool]:
+    """Fronteiras (inicio de cada silaba) dentro de [t, e]. Usa o tempo das
+    letras medido no audio quando ele cai sobre a palavra salva; senao reparte
+    pelo numero de letras."""
+    n_norm = [len(normalize_for_aligner(p, alphabet)) for p in parts]
+    total = sum(n_norm)
+    dur = max(e - t, SYL_MIN_S * len(parts))
+    if chars and total == len(chars):
+        a0, a1 = chars[0][0], chars[-1][1]
+        ov = max(0.0, min(a1, t + dur) - max(a0, t))
+        if a1 > a0 and ov >= SYL_ALIGN_OVERLAP * dur:
+            starts, k = [t], 0
+            for c in n_norm[:-1]:
+                k += c
+                f = (chars[k][0] - a0) / (a1 - a0) if k < len(chars) else 1.0
+                starts.append(t + dur * min(1.0, max(0.0, f)))
+            return starts, True
+    weights = [max(1, c) for c in n_norm]
+    starts, acc = [], 0
+    for wgt in weights:
+        starts.append(t + dur * acc / sum(weights))
+        acc += wgt
+    return starts, False
+
+
+def add_syllables(pkg: Path, device: str) -> dict:
+    """Grava em cada palavra de varias silabas do lyrics.json a lista
+    "sy": [[letras_na_tela, inicio, fim], ...]. Devolve o resumo."""
+    path = pkg / "lyrics.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    ref = np.load(pkg / "reference.npz")
+    hop = float(ref["hop"])
+    onsets = note_onsets(ref["midi"], hop)
+    tmp_lines = [Line(text=l["text"], lrc_start=None) for l in data["lines"]]
+    lang = guess_language(tmp_lines) or "pt"
+    emission, spf, dictionary = _emission(pkg / "vocals.wav", device)
+    alphabet = {c for c in dictionary if len(c) == 1 and c not in "-*|"}
+    n_frames = emission.shape[1]
+    stats = {"lang": lang, "words": 0, "multi": 0, "measured": 0, "snapped": 0}
+    print(f"silabas: idioma {lang}, {len(onsets)} comecos de nota", flush=True)
+    for li, line in enumerate(data["lines"]):
+        ws = line["words"]
+        for w in ws:
+            w.pop("sy", None)
+        idx = [i for i, w in enumerate(ws) if normalize_for_aligner(w["w"], alphabet)]
+        if not idx:
+            continue
+        norms = [normalize_for_aligner(ws[i]["w"], alphabet) for i in idx]
+        a = ws[idx[0]]["t"] - 0.3
+        b = max(ws[i]["e"] for i in idx) + 0.3
+        fa, fb = max(0, int(a / spf)), min(n_frames, int(b / spf))
+        chars = _char_times(emission[:, fa:fb], norms, dictionary, fa, spf) if fb - fa >= 10 else None
+        for j, i in enumerate(idx):
+            w = ws[i]
+            stats["words"] += 1
+            parts = sylmod.split(w["w"], lang)
+            if len(parts) < 2:
+                continue
+            stats["multi"] += 1
+            t, e = float(w["t"]), float(w["e"])
+            if e - t < SYL_MIN_S * len(parts):
+                continue                     # palavra curta demais: fica inteira
+            starts, measured = _syllable_times(parts, t, e, chars[j] if chars else None, alphabet)
+            stats["measured"] += measured
+            # encaixa cada fronteira interna no comeco de nota mais proximo
+            for k in range(1, len(starts)):
+                lo, hi = starts[k - 1] + SYL_MIN_S, e - SYL_MIN_S * (len(starts) - k)
+                near = onsets[(onsets > lo) & (onsets < hi)]
+                if len(near):
+                    o = float(near[np.argmin(np.abs(near - starts[k]))])
+                    if abs(o - starts[k]) <= SYL_SNAP_S:
+                        starts[k] = o
+                        stats["snapped"] += 1
+                starts[k] = min(max(starts[k], lo), hi)
+            ends = starts[1:] + [e]
+            w["sy"] = [[len(p), round(s0, 3), round(s1, 3)] for p, s0, s1 in zip(parts, starts, ends)]
+        if li % 10 == 0:
+            print(f"silabas: linha {li + 1}/{len(data['lines'])}", flush=True)
+    data["syllables"] = {"version": SYL_VERSION, **stats}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    meta_path = pkg / "meta.json"
+    if meta_path.exists():                   # a biblioteca mostra "Silabas: ativas"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta.setdefault("lyrics", {})["syllables"] = SYL_VERSION
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"silabas: {stats['multi']} palavras com mais de uma silaba, {stats['measured']} medidas na voz, "
+          f"{stats['snapped']} fronteiras encaixadas em nota", flush=True)
+    return stats
+
+
 def report(out: dict) -> str:
     c = out["check"]
     s = out["source"]
@@ -805,16 +1192,53 @@ def report(out: dict) -> str:
     return "\n".join(lines)
 
 
+def versions_for_package(pkg: Path, device: str) -> list[dict]:
+    """lyrics_versions com o nome, a duracao e a letra atual do pacote."""
+    meta_path = pkg / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    ref = np.load(pkg / "reference.npz")
+    duration = len(ref["midi"]) * float(ref["hop"])
+    cur = None
+    try:
+        src = json.loads((pkg / "lyrics.json").read_text(encoding="utf-8")).get("source") or {}
+        cur = src.get("id") if src.get("kind") == "lrclib" else None
+    except (OSError, ValueError):
+        pass
+    return lyrics_versions(meta.get("artist"), meta.get("title"), meta.get("source", ""), duration,
+                           heard=lambda: heard_cached(pkg, device), current_id=cur)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Letra sincronizada por palavra")
     ap.add_argument("prepared", type=Path)
     ap.add_argument("--artist")
     ap.add_argument("--title")
     ap.add_argument("--text", type=Path, help="letra em .txt ou .lrc, sem consultar a internet")
-    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--device", default="auto", help="auto, cuda ou cpu")
     ap.add_argument("--no-fill", action="store_true", help="nao transcreve os trechos sem letra")
+    ap.add_argument("--versions", action="store_true",
+                    help="so lista as letras que o LRCLIB tem para a musica (JSON numa linha VERSOES)")
+    ap.add_argument("--lrclib-id", type=int, help="usa esta entrada do LRCLIB (escolhida na lista)")
+    ap.add_argument("--syllables", action="store_true",
+                    help="so mede o tempo de cada silaba da letra pronta (preenchimento silaba por silaba)")
     args = ap.parse_args()
-    out = prepare_lyrics(args.prepared, args.artist, args.title, args.text, args.device, args.no_fill)
+    if args.syllables:
+        add_syllables(args.prepared, auto_device(args.device))
+        return
+    if args.versions:
+        vs = versions_for_package(args.prepared, auto_device(args.device))
+        print("VERSOES " + json.dumps(vs, ensure_ascii=False), flush=True)
+        return
+    # letra refeita de uma musica que ja passava silaba por silaba continua assim
+    had_syl = False
+    try:
+        had_syl = "syllables" in json.loads((args.prepared / "lyrics.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    out = prepare_lyrics(args.prepared, args.artist, args.title, args.text, auto_device(args.device),
+                         args.no_fill, args.lrclib_id)
+    if had_syl:
+        add_syllables(args.prepared, auto_device(args.device))
     print(report(out))
     print(f"\nsalvo em {args.prepared / 'lyrics.json'}")
 

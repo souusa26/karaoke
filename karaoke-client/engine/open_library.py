@@ -20,6 +20,7 @@ import importlib
 import threading
 from typing import Callable
 
+from . import plain
 from .downloader import Downloader
 from .remote import Registry
 
@@ -81,14 +82,14 @@ class GuestFetcher:
 
     def search(self, q: str) -> tuple[list[dict], list[str]]:
         if not self.enabled:
-            return [], ["o anfitrião desligou a busca pelo celular"]
+            return [], ["O anfitrião desligou a busca pelo celular. Escolha uma música da lista."]
         res, errs = self.dl.search(q)
         with self._lock:
             for r in res:
                 j = self._jobs.get(r["key"])
                 r["state"] = j["state"] if j else ""
                 r["label"] = j["label"] if j else ""
-        return res, errs
+        return res, plain.search(errs)
 
     def sources(self) -> list[str]:
         return self.dl.sources()
@@ -128,7 +129,7 @@ class GuestFetcher:
         try:
             path, _a, _t = self.dl.download(key)
         except Exception as e:  # rede, licenca, disco
-            self._set(key, "error", f"falhou: {str(e)[:120]}")
+            self._set(key, "error", f"falhou: {plain.download(str(e))}")
             with self._lock:                       # erro nao gasta a cota da pessoa
                 k = self._jobs[key]["who"].lower()
                 self._per[k] = max(0, self._per.get(k, 0) - 1)
@@ -136,7 +137,7 @@ class GuestFetcher:
         try:
             self.deliver(path)
         except Exception as e:
-            self._set(key, "error", f"baixou, mas não consegui preparar: {str(e)[:120]}")
+            self._set(key, "error", f"baixou, mas não consegui preparar; avise quem organiza ({type(e).__name__})")
             return
         with self._lock:
             self._jobs[key]["file"] = path.stem

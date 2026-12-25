@@ -20,14 +20,16 @@ QtObject {
     // ---- texto
     readonly property color textPrimary:   "#FFFFFF"
     readonly property color textSecondary: "#B9A8D0"
-    readonly property color textMuted:     "#6B5B86"
+    // o apagado tambem e lido de longe (proxima linha da letra): 6,6:1 no fundo e
+    // 4,7:1 sobre a capa. Era #6B5B86, com 3,3 e 2,4 (22/12/2026)
+    readonly property color textMuted:     "#9C8CBA"
     readonly property color textOnNeon:    "#0A0612"
 
     // ---- estado
     readonly property color stateReady:   "#00E5FF"
     readonly property color stateWorking: "#FFB800"
     readonly property color stateError:   "#FF3B30"
-    readonly property color stateIdle:    "#6B5B86"
+    readonly property color stateIdle:    "#9C8CBA"
 
     // ---- afinacao (4.3). Limiares ligados a ScoringConfig.pitch_sigma_cents
     readonly property real centsInTune: 25

@@ -1,6 +1,6 @@
 """Coloca a pasta shared/ (raiz do projeto) no sys.path.
 
-scoring.py e yin.py existem numa copia so, em E:\\karaoke\\shared. Nunca copie
+scoring.py, yin.py e loudness.py existem numa copia so, em E:\\karaoke\\shared. Nunca copie
 esses arquivos para dentro do cliente. Importe este modulo antes deles.
 """
 

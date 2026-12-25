@@ -38,6 +38,7 @@ ComboBox {
         width: root.width
         highlighted: root.highlightedIndex === index
         contentItem: Text {
+            textFormat: Text.PlainText
             text: root.textRole ? d.modelData[root.textRole] : d.modelData
             color: d.highlighted ? Theme.textOnNeon : Theme.textPrimary
             font: root.font

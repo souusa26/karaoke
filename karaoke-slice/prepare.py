@@ -36,6 +36,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent / "shared"))  # scoring.py e yin.py
 
+import loudness
 import yin
 from scoring import PitchTrack, ScoringConfig, drop_weak_voice, hz_to_midi, segment_notes
 
@@ -137,7 +138,7 @@ def main() -> None:
     ap.add_argument("--model", default="htdemucs",
                     help="htdemucs (rapido) ou htdemucs_ft (melhor, ~4x mais lento)")
     ap.add_argument("--crepe", default="full", choices=["full", "tiny"])
-    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--device", default="auto", help="auto (placa NVIDIA se houver), cuda ou cpu")
     ap.add_argument("--keep-work", action="store_true")
     ap.add_argument("--no-lyrics", action="store_true", help="nao busca nem alinha a letra")
     ap.add_argument("--artist", help="artista, para achar a letra (padrao: nome do arquivo)")
@@ -148,6 +149,9 @@ def main() -> None:
     if not args.source.exists():
         sys.exit(f"nao encontrei {args.source}")
 
+    import lyrics
+    args.device = lyrics.auto_device(args.device)
+    print(f"[preparo] usando {'a placa de video' if args.device == 'cuda' else 'o processador'}")
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     work = out / "_work"
@@ -155,6 +159,11 @@ def main() -> None:
     vocals, inst = run_demucs(args.source, work, args.model, args.device)
     shutil.copy(vocals, out / "vocals.wav")
     shutil.copy(inst, out / "instrumental.wav")
+    # volume nivelado: mede agora para a previa e o app ja nascerem no alvo
+    import soundfile as _sf
+    _x, _sr = _sf.read(str(out / "instrumental.wav"), dtype="float32", always_2d=True)
+    (out / loudness.CACHE).write_text(json.dumps(loudness.measure(_x, _sr)), encoding="utf-8")
+    del _x
 
     track = drop_weak_voice(extract_reference(out / "vocals.wav", args.device, args.crepe))
     cfg = ScoringConfig()

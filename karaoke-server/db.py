@@ -31,6 +31,10 @@ from typing import Any, Iterable
 
 SCHEMA_VERSION = 1
 
+# Copias de seguranca guardadas em <pasta do banco>/backup, uma por dia de uso
+BACKUP_KEEP = 10
+BACKUP_GLOB = "karaoke-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].db"
+
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
@@ -148,6 +152,16 @@ CREATE TABLE IF NOT EXISTS session_queue (
     created_at   REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_queue ON session_queue(session_id, state, position);
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id         INTEGER PRIMARY KEY,
+    session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    name       TEXT NOT NULL DEFAULT '',             -- vazio: quem escreveu nao quis se identificar
+    kind       TEXT NOT NULL DEFAULT 'comentario',   -- comentario | erro
+    body       TEXT NOT NULL,
+    uid        TEXT UNIQUE,                          -- do celular: mensagem reenviada nao entra duas vezes
+    created_at REAL NOT NULL
+);
 """
 
 
@@ -180,6 +194,9 @@ class Database:
             self.conn.execute("ALTER TABLE performances ADD COLUMN difficulty TEXT "
                               "NOT NULL DEFAULT 'muito_dificil'")
             self.conn.commit()
+        if "heard_speaker" not in pcols:   # 22/12/2026: o microfone ouviu a caixa; a nota vale, com uma marca
+            self.conn.execute("ALTER TABLE performances ADD COLUMN heard_speaker INTEGER NOT NULL DEFAULT 0")
+            self.conn.commit()
         cur = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'")
         row = cur.fetchone()
         if row is None:
@@ -192,7 +209,50 @@ class Database:
     # -- infraestrutura -----------------------------------------------------
 
     def close(self) -> None:
+        self.checkpoint("TRUNCATE")
         self.conn.close()
+
+    def checkpoint(self, mode: str = "PASSIVE") -> bool:
+        """
+        Passa para o arquivo principal o que ainda esta so no -wal.
+
+        O SQLite nao perde nada sem isto, mas quem copiar apenas o karaoke.db
+        perde: em 22/12/2026 o .db sozinho tinha 84 notas e, junto com o -wal, 91.
+        PASSIVE nao espera ninguem; TRUNCATE (ao fechar) tambem zera o -wal.
+        """
+        try:
+            row = self.conn.execute(f"PRAGMA wal_checkpoint({mode})").fetchone()
+        except sqlite3.Error:
+            return False
+        return row is not None and row[0] == 0
+
+    def backup_daily(self, folder: str | Path | None = None, keep: int = BACKUP_KEEP) -> Path | None:
+        """
+        Copia o banco inteiro, uma vez por dia de uso, e guarda as ultimas `keep`.
+
+        Usa a copia do proprio SQLite, consistente mesmo com o banco em uso.
+        Devolve o arquivo criado, ou None se ja havia o de hoje ou se nao deu
+        (sem espaco, sem permissao): falta de copia nunca impede a festa.
+        """
+        folder = Path(folder) if folder else Path(self.path).parent / "backup"
+        dest = folder / time.strftime("karaoke-%Y-%m-%d.db")
+        tmp = dest.with_suffix(".part")
+        try:
+            if dest.exists():
+                return None
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp.unlink(missing_ok=True)
+            out = sqlite3.connect(str(tmp))
+            try:
+                self.conn.backup(out)
+            finally:
+                out.close()
+            tmp.replace(dest)
+            for old in sorted(folder.glob(BACKUP_GLOB))[:-keep]:
+                old.unlink(missing_ok=True)
+        except (OSError, sqlite3.Error):
+            return None
+        return dest
 
     def q(self, sql: str, *args: Any) -> list[sqlite3.Row]:
         return self.conn.execute(sql, args).fetchall()
@@ -294,22 +354,24 @@ class Database:
         contour_path: str | None = None, transpose: int = 0,
         bleed: float | None = None,
     ) -> int:
-        rejected, reason = 0, None
-        if bleed is not None and bleed > 0.6:
-            rejected, reason = 1, "vazamento de caixa no microfone"
+        # Quem cantou ja decidiu com mais dados (session.final: volume e nota). Sem a
+        # decisao dele, vale o volume. A nota entra no ranking dos dois jeitos.
+        heard = breakdown.get("heard_speaker")
+        if heard is None:
+            heard = bleed is not None and bleed > 0.6
 
         cur = self.run(
             "INSERT INTO performances("
             "song_id,singer_id,started_at,total,pitch,timing,stability,dynamics,"
             "coverage,octave_offset,time_offset,transpose,scoring_version,"
-            "contour_path,bleed,rejected,reject_reason) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "contour_path,bleed,heard_speaker) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             song_id, singer_id, time.time(),
             breakdown.get("total"), breakdown.get("pitch"), breakdown.get("timing"),
             breakdown.get("stability"), breakdown.get("dynamics"),
             breakdown.get("coverage"), breakdown.get("octave_offset"),
             breakdown.get("time_offset"), transpose, breakdown.get("version", 0),
-            contour_path, bleed, rejected, reason,
+            contour_path, bleed, int(bool(heard)),
         )
         if breakdown.get("difficulty"):
             self.run("UPDATE performances SET difficulty=? WHERE id=?",

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .paths import CLIENT_DIR
+from scoring import DIFFICULTIES  # shared/, depois de .paths
 
 ROOT = CLIENT_DIR.parent
 _spec = importlib.util.spec_from_file_location("server_db", ROOT / "karaoke-server" / "db.py")
@@ -37,12 +38,118 @@ DB_PATH = CLIENT_DIR / "data" / "karaoke.db"
 TRASH = ROOT / "lixeira"            # musica removida vai para ca, nao some
 DEFAULT_ROOTS = [ROOT / "preparado", ROOT / "pacotes"]
 MAX_PENDING_PER_SINGER = 3          # FRONTEND.md 7.8
+MAX_NAME = 40                       # nome de quem canta: cabe na TV e no cartao da fila
+MAX_NOTE_AGE_S = 60 * 86400         # nota atrasada mais velha que isto entra com a hora de chegada
+SONG_ORDERS = ("artist", "title", "recent")
+FEEDBACK_KINDS = ("comentario", "erro")
+MAX_FEEDBACK = 1000                 # letras por mensagem (o campo do celular para no mesmo numero)
 SINGER_COLORS = ["#FF2D95", "#00E5FF", "#7B2FFF", "#FFB800", "#3DFF8A", "#FF7A2D"]
 PACKAGE_FILES = ("instrumental.wav", "reference.npz", "notes.json")
 
 
 def is_package(d: Path) -> bool:
     return all((d / f).exists() for f in PACKAGE_FILES)
+
+
+def clean_name(name: str) -> str:
+    """Nome de quem canta: sem espaco sobrando e no tamanho que cabe na tela."""
+    return " ".join(str(name or "").split())[:MAX_NAME].strip()
+
+
+def sort_songs(songs: list[dict], order: str = "artist") -> list[dict]:
+    """As ordens da biblioteca, na TV e no celular. Acento e maiuscula nao contam:
+    na ordem do banco, "banda" e "Érica" vinham depois do Z. recent: as que
+    entraram na biblioteca ha menos tempo primeiro. Ordem desconhecida vale artista."""
+    def artist(s: dict) -> str:
+        return server_db.normalize_name(s["artist"] or "")
+
+    def title(s: dict) -> str:
+        return server_db.normalize_name(s["title"])
+    if order == "title":
+        return sorted(songs, key=lambda s: (title(s), artist(s)))
+    out = sorted(songs, key=lambda s: (artist(s), title(s)))
+    if order == "recent":
+        out.sort(key=lambda s: -(s.get("created_at") or 0))      # empate continua por artista
+    return out
+
+
+def clean_feedback(item: dict) -> dict:
+    """Regras de uma mensagem do celular, as mesmas com e sem servidor. ValueError
+    com o motivo. Nome vazio vale: quem escreve pode nao se identificar."""
+    text = str(item.get("text") or "").replace("\r\n", "\n").strip()
+    if not text:
+        raise ValueError("escreva a mensagem antes de enviar")
+    if len(text) > MAX_FEEDBACK:
+        raise ValueError(f"a mensagem passou de {MAX_FEEDBACK} letras")
+    kind = item.get("kind")
+    return {"kind": kind if kind in FEEDBACK_KINDS else FEEDBACK_KINDS[0], "text": text,
+            "name": clean_name(item.get("name", "")), "uid": str(item.get("uid") or "")[:40]}
+
+
+WAITING = ("waiting", "ready")
+
+
+def party_from(items: list[dict]) -> dict:
+    """A fila da festa inteira: quem canta agora, os proximos (com quantas
+    pessoas na frente) e quem ja cantou (mais recente primeiro)."""
+    now = next((q for q in items if q["state"] == "singing"), None)
+    up = [{**q, "ahead": i} for i, q in enumerate(q for q in items if q["state"] in WAITING)]
+    done = [q for q in items if q["state"] == "done"][::-1]
+    return {"now": now, "next": up, "done": done}
+
+
+def callable_from(items: list[dict]) -> list[dict]:
+    """Quem pode ser chamado agora, na ordem (musica ainda em preparo espera)."""
+    return [q for q in items if q["state"] in WAITING and q["playable"]]
+
+
+def order_with(items: list[dict], item_id: int, to_index: int) -> list[int]:
+    """Os pedidos que esperam, na ordem, com item_id na posicao to_index (0 = proximo)."""
+    ids = [q["id"] for q in items if q["state"] in WAITING]
+    if item_id in ids:
+        ids.remove(item_id)
+        ids.insert(max(0, min(to_index, len(ids))), item_id)
+    return ids
+
+
+def mine_from(items: list[dict], singer: str) -> list[dict]:
+    """Pedidos de uma pessoa (sozinha ou na dupla), com quantos vem antes."""
+    key = server_db.normalize_name(singer)
+    out, ahead = [], 0
+    for q in items:
+        if any(n and server_db.normalize_name(n) == key for n in (q["singer"], q.get("partner"))):
+            out.append({**q, "ahead": ahead if q["state"] in WAITING else 0})
+        if q["state"] in (*WAITING, "singing"):
+            ahead += 1
+    return out
+
+
+def suggest_from(singers: list[dict], name: str, limit: int = 4) -> list[str]:
+    """Casamento aproximado (7.8): 'joao' sugere 'João' e 'João Pedro'."""
+    key = server_db.normalize_name(name)
+    if not key:
+        return []
+    out = []
+    for s in singers:
+        k = s["normalized_name"]
+        if k == key or k.startswith(key) or key.startswith(k) or _close(k, key):
+            out.append(s["name"])
+    return out[:limit]
+
+
+def check_request(items: list[dict], singer: str, partner: str, requested_by: str) -> tuple[str, str]:
+    """Regras de um pedido de musica, as mesmas com e sem servidor. Devolve os
+    nomes limpos, ou ValueError com o motivo em texto."""
+    singer, partner = clean_name(singer), clean_name(partner)
+    if not singer:
+        raise ValueError("diga o nome de quem vai cantar")
+    key = server_db.normalize_name(singer)
+    if partner and server_db.normalize_name(partner) == key:
+        raise ValueError("na dupla, as duas pessoas precisam ter nomes diferentes")
+    pend = sum(q["state"] in WAITING and server_db.normalize_name(q["singer"] or "") == key for q in items)
+    if requested_by == "convidado" and pend >= MAX_PENDING_PER_SINGER:
+        raise ValueError(f"no máximo {MAX_PENDING_PER_SINGER} músicas pendentes por pessoa")
+    return singer, partner
 
 
 def _session_code() -> str:
@@ -73,6 +180,7 @@ def lyrics_status(d: Path) -> dict:
           "source": ly.get("source", ""),
           "coverage": ly.get("coverage"),
           "gapsLeft": ly.get("gaps_left_s"),
+          "syllables": bool(ly.get("syllables")),
           "transcribed": ly.get("transcribed_lines", 0)}
     _LSTAT[str(p)] = (mt, st)
     return st
@@ -86,6 +194,19 @@ class Library:
         self.lock = threading.RLock()
         self.listeners: list = []          # chamados (sem argumentos) quando algo muda
         self._session = self._open_session()
+
+    # ---- guarda do banco ----------------------------------------------------
+
+    def backup_daily(self) -> Path | None:
+        """Copia do dia em data/backup (db.py). Quem abre o app ou o servidor chama."""
+        with self.lock:
+            return self.db.backup_daily()
+
+    def flush(self) -> None:
+        """Ao fechar: tudo no karaoke.db, sem sobra no -wal. Nao fecha a conexao,
+        porque a pagina dos convidados pode estar no meio de uma resposta."""
+        with self.lock:
+            self.db.checkpoint("TRUNCATE")
 
     # ---- avisos -------------------------------------------------------------
 
@@ -139,7 +260,7 @@ class Library:
             if ms:
                 flags.update(note_count=len(ms), pitch_min=min(ms), pitch_max=max(ms),
                              difficulty=round(_difficulty(notes), 2))
-                flags["duration_s"] = round(max(n["start"] + n["duration"] for n in notes), 1)
+                flags["duration_s"] = round(max(n["end"] for n in notes), 1)
         except (OSError, ValueError, KeyError):
             pass
         try:
@@ -232,6 +353,7 @@ class Library:
     # ---- cantores -----------------------------------------------------------
 
     def singer_id(self, name: str) -> int:
+        name = clean_name(name)
         with self.lock:
             n = self.db.one("SELECT COUNT(*) c FROM singers")["c"]
             return self.db.get_or_create_singer(name, SINGER_COLORS[n % len(SINGER_COLORS)])
@@ -241,30 +363,34 @@ class Library:
             return [dict(r) for r in self.db.q("SELECT * FROM singers ORDER BY name")]
 
     def suggest_singers(self, name: str, limit: int = 4) -> list[str]:
-        """Casamento aproximado (7.8): 'joao' sugere 'João' e 'João Pedro'."""
-        key = server_db.normalize_name(name)
-        if not key:
-            return []
-        out = []
-        for s in self.singers():
-            k = s["normalized_name"]
-            if k == key or k.startswith(key) or key.startswith(k) or _close(k, key):
-                out.append(s["name"])
-        return out[:limit]
+        return suggest_from(self.singers(), name, limit)
 
     # ---- performances -------------------------------------------------------
 
     def save_performance(self, song_id: int, singer: str, result: dict) -> int:
+        """result pode trazer "age_s": nota de quem cantou sem conexao e so chegou
+        agora; ela entra com a hora em que foi cantada (e na festa certa)."""
         sid = self.singer_id(singer)
         with self.lock:
+            if result.get("saved_to"):
+                # a mesma nota reenviada (a resposta se perdeu no caminho) nao conta duas vezes
+                same = self.db.one("SELECT id FROM performances WHERE song_id=? AND singer_id=? "
+                                   "AND contour_path=?", song_id, sid, result["saved_to"])
+                if same:
+                    return int(same["id"])
             pid = self.db.save_performance(
                 song_id, sid, result, contour_path=result.get("saved_to"),
-                bleed=result.get("bleed"))
+                transpose=int(result.get("transpose") or 0), bleed=result.get("bleed"))
             if result.get("rejected"):
-                # a decisao do cliente (session.final: volume e nota) e a que vale
+                # notebook com a versao anterior: ele recusa a nota quando ouve a caixa e
+                # ja disse isso na tela. A versao atual manda "heard_speaker" e a nota entra
                 reason = "; ".join(result.get("reject_reasons") or []) or "vazamento de caixa no microfone"
                 self.db.run("UPDATE performances SET rejected=1, reject_reason=? WHERE id=?",
                             reason, pid)
+            age = result.get("age_s")
+            if isinstance(age, (int, float)) and 0 < age < MAX_NOTE_AGE_S:
+                self.db.run("UPDATE performances SET started_at=started_at-? WHERE id=?", float(age), pid)
+            self.db.checkpoint()     # a nota ja fica no karaoke.db, nao so no -wal
         self.changed()
         return pid
 
@@ -277,28 +403,30 @@ class Library:
         return None if r is None or r["b"] is None else float(r["b"])
 
     def ranking(self, song_id: int | None = None, session_only: bool = False,
-                limit: int = 50) -> list[dict]:
-        """Melhor nota por cantor, recusadas fora (7.7)."""
-        where, args = ["p.rejected=0"], []
+                limit: int = 50, difficulty: str | None = None) -> list[dict]:
+        """Melhor nota por cantor (7.7). heard_speaker: essa nota foi cantada com o
+        microfone ouvindo a caixa de som; vale, e a tela mostra uma marca.
+
+        Musica, nivel e marca saem da mesma linha da melhor nota, com o mesmo
+        filtro: antes, "Esta festa" exibia ao lado da nota de hoje a musica de uma
+        festa antiga em que a pessoa tinha ido melhor. difficulty separa os
+        niveis: 90 no muito facil nao e melhor que 58 no muito dificil. Empate:
+        fica na frente quem fez a nota primeiro."""
+        cond, args = "p.rejected=0", []
+        if difficulty:
+            cond += " AND p.difficulty=?"; args.append(difficulty)
         if song_id is not None:
-            where.append("p.song_id=?"); args.append(song_id)
+            cond += " AND p.song_id=?"; args.append(song_id)
         if session_only:
-            where.append("p.started_at>=?"); args.append(self._session["created_at"])
-        sql = ("SELECT s.name, s.color, MAX(p.total) AS best, COUNT(*) AS runs, "
-               "(SELECT so.title FROM performances p2 JOIN songs so ON so.id=p2.song_id "
-               " WHERE p2.singer_id=p.singer_id AND p2.rejected=0 "
-               + ("AND p2.song_id=? " if song_id is not None else "")
-               + "ORDER BY p2.total DESC LIMIT 1) AS song, "
-               "(SELECT p3.difficulty FROM performances p3 "
-               " WHERE p3.singer_id=p.singer_id AND p3.rejected=0 "
-               + ("AND p3.song_id=? " if song_id is not None else "")
-               + "ORDER BY p3.total DESC LIMIT 1) AS difficulty "
-               "FROM performances p JOIN singers s ON s.id=p.singer_id "
-               f"WHERE {' AND '.join(where)} GROUP BY p.singer_id "
-               "ORDER BY best DESC LIMIT ?")
-        sub = [song_id, song_id] if song_id is not None else []
+            cond += " AND p.started_at>=?"; args.append(self._session["created_at"])
+        sql = ("SELECT s.name, s.color, b.total AS best, b.runs, so.title AS song, b.difficulty, b.heard_speaker "
+               "FROM (SELECT p.*, COUNT(*) OVER (PARTITION BY p.singer_id) AS runs, "
+               "ROW_NUMBER() OVER (PARTITION BY p.singer_id ORDER BY p.total DESC, p.heard_speaker, p.id) AS place "
+               f"FROM performances p WHERE {cond}) b "
+               "JOIN singers s ON s.id=b.singer_id JOIN songs so ON so.id=b.song_id "
+               "WHERE b.place=1 ORDER BY best DESC, b.id LIMIT ?")
         with self.lock:
-            rows = self.db.q(sql, *sub, *args, limit)
+            rows = self.db.q(sql, *args, limit)
         return [dict(r) for r in rows]
 
     def reset_ranking(self) -> int:
@@ -312,9 +440,19 @@ class Library:
         self.changed()
         return int(cur.rowcount)
 
-    def rank_of(self, singer: str, session_only: bool = True) -> tuple[int, int]:
+    def levels_sung(self, session_only: bool = False) -> list[str]:
+        """Niveis com nota valida, do mais facil ao mais dificil. Com um so, o
+        ranking nao precisa separar nada."""
+        with self.lock:
+            rows = self.db.q("SELECT DISTINCT difficulty d FROM performances WHERE rejected=0 AND started_at>=?",
+                             self._session["created_at"] if session_only else 0)
+        found = {r["d"] for r in rows}
+        return [k for k in reversed(list(DIFFICULTIES)) if k in found]
+
+    def rank_of(self, singer: str, session_only: bool = True,
+                difficulty: str | None = None) -> tuple[int, int]:
         """(posicao, total) do cantor no ranking geral da sessao. (0, n) se fora."""
-        rk = self.ranking(session_only=session_only, limit=1000)
+        rk = self.ranking(session_only=session_only, limit=1000, difficulty=difficulty)
         key = server_db.normalize_name(singer)
         for i, r in enumerate(rk):
             if server_db.normalize_name(r["name"]) == key:
@@ -327,6 +465,33 @@ class Library:
                 "SELECT so.id, so.title, so.artist, COUNT(*) runs FROM performances p "
                 "JOIN songs so ON so.id=p.song_id WHERE p.rejected=0 "
                 "GROUP BY so.id ORDER BY so.title")
+        return [dict(r) for r in rows]
+
+    # ---- feedback -----------------------------------------------------------
+
+    def save_feedback(self, item: dict) -> int:
+        """Comentario ou aviso de erro escrito no celular: {kind, text, name, uid}.
+        "age_s" como na nota: o que foi escrito sem conexao entra com a hora em que
+        foi escrito, e na festa certa. Nao avisa as telas: nenhuma mostra isto."""
+        age = item.get("age_s")
+        item = clean_feedback(item)
+        at = time.time() - (age if isinstance(age, (int, float)) and 0 < age < MAX_NOTE_AGE_S else 0)
+        with self.lock:
+            same = item["uid"] and self.db.one("SELECT id FROM feedback WHERE uid=?", item["uid"])
+            if same:                 # a resposta se perdeu no caminho e o celular mandou de novo
+                return int(same["id"])
+            party = self.db.one("SELECT id FROM sessions WHERE created_at<=? ORDER BY id DESC LIMIT 1", at)
+            cur = self.db.run("INSERT INTO feedback(session_id,name,kind,body,uid,created_at) VALUES(?,?,?,?,?,?)",
+                              party["id"] if party else None, item["name"], item["kind"], item["text"],
+                              item["uid"] or None, at)
+            self.db.checkpoint()
+        return int(cur.lastrowid)
+
+    def feedbacks(self, limit: int = 200) -> list[dict]:
+        """As mensagens, da mais nova para a mais antiga. O PIN e conferido por quem chama."""
+        with self.lock:
+            rows = self.db.q("SELECT id, name, kind, body AS text, created_at, session_id=? AS this_party "
+                             "FROM feedback ORDER BY created_at DESC, id DESC LIMIT ?", self._session["id"], limit)
         return [dict(r) for r in rows]
 
     # ---- sessao e fila ------------------------------------------------------
@@ -344,6 +509,13 @@ class Library:
     @property
     def session(self) -> dict:
         return dict(self._session)
+
+    def party_used(self) -> bool:
+        """A festa aberta ja teve algo (pedido na fila ou nota)?"""
+        s = self._session
+        with self.lock:
+            return bool(self.db.one("SELECT 1 FROM session_queue WHERE session_id=? UNION ALL "
+                                    "SELECT 1 FROM performances WHERE started_at>=? LIMIT 1", s["id"], s["created_at"]))
 
     def new_session(self) -> dict:
         with self.lock:
@@ -372,20 +544,12 @@ class Library:
                 partner: str = "") -> dict:
         """Poe na fila. Erro em texto (ValueError) se passar do limite.
         partner: segunda pessoa (dupla), ou vazio."""
-        if not singer.strip():
-            raise ValueError("diga o nome de quem vai cantar")
-        if partner.strip() and server_db.normalize_name(partner) == server_db.normalize_name(singer):
-            raise ValueError("na dupla, as duas pessoas precisam ter nomes diferentes")
-        pid = self.singer_id(partner) if partner.strip() else None
-        if self.song(song_id) is None:
-            raise ValueError("música não encontrada")
-        sid = self.singer_id(singer)
         with self.lock:
-            pend = self.db.one(
-                "SELECT COUNT(*) c FROM session_queue WHERE session_id=? AND singer_id=? "
-                "AND state IN ('waiting','ready')", self._session["id"], sid)["c"]
-            if requested_by == "convidado" and pend >= MAX_PENDING_PER_SINGER:
-                raise ValueError(f"no máximo {MAX_PENDING_PER_SINGER} músicas pendentes por pessoa")
+            singer, partner = check_request(self.queue(), singer, partner, requested_by)
+            if self.song(song_id) is None:
+                raise ValueError("música não encontrada")
+            sid = self.singer_id(singer)
+            pid = self.singer_id(partner) if partner else None
             pos = self.db.one("SELECT COALESCE(MAX(position),0)+1 p FROM session_queue "
                               "WHERE session_id=?", self._session["id"])["p"]
             cur = self.db.run(
@@ -393,12 +557,71 @@ class Library:
                 "requested_by,created_at,partner_id) VALUES(?,?,?,?,?,?,?,?)",
                 self._session["id"], song_id, sid, pos, "waiting", requested_by, time.time(), pid)
         self.changed()
-        return {"id": int(cur.lastrowid), "position": pos}
+        new_id = int(cur.lastrowid)
+        # "place": lugar na espera (1 = proximo). "position" e so a ordem interna.
+        waiting = [q["id"] for q in self.queue() if q["state"] in ("waiting", "ready")]
+        place = waiting.index(new_id) + 1 if new_id in waiting else len(waiting)
+        return {"id": new_id, "position": pos, "place": place}
 
     def set_queue_state(self, item_id: int, state: str) -> None:
         with self.lock:
             self.db.run("UPDATE session_queue SET state=? WHERE id=?", state, item_id)
         self.changed()
+
+    def start_singing(self, singer: str = "", song_id: int | None = None, partner: str = "",
+                      item_id: int | None = None) -> dict | None:
+        """Marca quem esta cantando agora na fila da festa.
+
+        item_id: item chamado da fila. Sem item_id (cantar agora pela
+        biblioteca), usa o pedido pendente da mesma pessoa e musica, ou cria um
+        item ja "cantando". Quem estava "cantando" antes e nao terminou passa a
+        "ja cantou": so uma pessoa canta por vez."""
+        sess = self._session["id"]
+        with self.lock:
+            if item_id is None:
+                if song_id is None or not singer.strip():
+                    return None
+                sid = self.singer_id(singer)
+                r = self.db.one("SELECT id FROM session_queue WHERE session_id=? AND song_id=? "
+                                "AND singer_id=? AND state IN ('waiting','ready') "
+                                "ORDER BY position LIMIT 1", sess, song_id, sid)
+                if r is not None:
+                    item_id = int(r["id"])
+                else:
+                    pid = self.singer_id(partner) if partner.strip() else None
+                    item_id = int(self.db.run(
+                        "INSERT INTO session_queue(session_id,song_id,singer_id,position,state,"
+                        "requested_by,created_at,partner_id) VALUES(?,?,?,?,?,?,?,?)",
+                        sess, song_id, sid, 0, "waiting", "notebook", time.time(), pid).lastrowid)
+            self.db.run("UPDATE session_queue SET state='done' WHERE session_id=? AND state='singing' "
+                        "AND id<>?", sess, item_id)
+            # a posicao de quem ja saiu da espera so serve para o historico:
+            # a maior e a mais recente
+            pos = self.db.one("SELECT COALESCE(MAX(position),0)+1 p FROM session_queue "
+                              "WHERE session_id=?", sess)["p"]
+            self.db.run("UPDATE session_queue SET state='singing', position=? WHERE id=?", pos, item_id)
+        self.changed()
+        return {"id": item_id}
+
+    def requeue(self, item_id: int) -> None:
+        """A musica nao abriu: a pessoa nao perde a vez. Volta logo depois da
+        proxima, e nao para o primeiro lugar, senao "Proximo da fila" cairia no
+        mesmo erro para sempre."""
+        with self.lock:
+            self.db.run("UPDATE session_queue SET state='waiting' WHERE id=? AND state='singing'", item_id)
+            self.move(item_id, 1)
+
+    def clear_history(self) -> int:
+        """Tira da fila da festa quem ja cantou e as removidas. Nao mexe nas
+        notas nem no ranking. Devolve quantos itens sairam."""
+        with self.lock:
+            cur = self.db.run("UPDATE session_queue SET state='cleared' WHERE session_id=? "
+                              "AND state IN ('done','skipped')", self._session["id"])
+        self.changed()
+        return int(cur.rowcount)
+
+    def party_queue(self) -> dict:
+        return party_from(self.queue(include_done=True))
 
     def remove(self, item_id: int) -> None:
         self.set_queue_state(item_id, "skipped")
@@ -406,33 +629,21 @@ class Library:
     def move(self, item_id: int, to_index: int) -> None:
         """Reordena: o item vai para a posicao to_index (0 = proximo)."""
         with self.lock:
-            items = [q["id"] for q in self.queue() if q["state"] != "singing"]
-            if item_id not in items:
+            ids = order_with(self.queue(), item_id, to_index)
+            if item_id not in ids:
                 return
-            items.remove(item_id)
-            items.insert(max(0, min(to_index, len(items))), item_id)
-            for i, qid in enumerate(items):
+            for i, qid in enumerate(ids):
                 self.db.run("UPDATE session_queue SET position=? WHERE id=?", i + 1, qid)
         self.changed()
 
+    def callables(self) -> list[dict]:
+        return callable_from(self.queue())
+
     def next_item(self) -> dict | None:
-        for q in self.queue():
-            if q["state"] in ("waiting", "ready") and q["playable"]:
-                return q
-        return None
+        return next(iter(self.callables()), None)
 
     def my_queue(self, singer: str) -> list[dict]:
-        key = server_db.normalize_name(singer)
-        items = self.queue(include_done=True)
-        out = []
-        ahead = 0
-        for q in items:
-            mine = any(n and server_db.normalize_name(n) == key for n in (q["singer"], q.get("partner")))
-            if mine:
-                out.append({**q, "ahead": ahead if q["state"] in ("waiting", "ready") else 0})
-            if q["state"] in ("waiting", "ready", "singing"):
-                ahead += 1
-        return out
+        return mine_from(self.queue(include_done=True), singer)
 
 
 def _difficulty(notes: list[dict]) -> float:

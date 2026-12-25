@@ -139,8 +139,8 @@ invalida o pacote, que continua cantável sem letra.
    alinhamento da música inteira de uma vez escorregava até 9 s no fim.
 3. **Verificação, três juízes por linha:** tempo do LRCLIB (marcado por
    gente), entrada da voz na referência do CREPE e confiança do alinhador.
-   Linha reprovada vai como `ok: false` com o motivo, e o cliente mostra um
-   ponto âmbar ao lado dela.
+   Linha reprovada vai como `ok: false` com o motivo. O app não mostra isso
+   na tela desde 22/12/2026.
 
 Primeira música (Dengo, ao vivo): 39 de 52 linhas confirmadas. Contra a
 entrada da voz na referência, o alinhado erra 63 ms em mediana e o LRCLIB
@@ -197,3 +197,78 @@ Garantia de 100% automática não existe: nenhuma fonte de letra é completa e a
 transcrição de canto erra. O que o app garante é que nenhum trecho cantado fica
 sem letra sem aparecer como aviso.
 
+
+## Busca da letra mais esperta (14/12/2026)
+
+Música baixada chega com nome sujo: título do vídeo ("Artista - Música (Clipe
+Oficial)"), canal ("Fulano - Topic"), "feat.", "(Visualizer)". A busca antiga
+tentava só artista + título exatos e, sem achar, transcrevia a música inteira.
+
+- `name_pairs()` limpa os nomes e monta as combinações: "Artista - Música" e ao
+  contrário, sem "feat." e sem o que está entre parênteses, só o primeiro
+  artista. Vale para o título da fonte e para o nome do arquivo.
+- `find_lyrics()` pergunta ao LRCLIB nessa ordem: artista + título em cada
+  combinação, a frase solta (como antes) e, por fim, só o título.
+- Entrada com título **e** artista batendo entra direto, sem custo a mais.
+- Entrada de **outra gravação** (o artista não bate, ou só o título achou)
+  entra só se bater com a voz: a voz inteira é transcrita (`transcribe_all`,
+  Whisper, sem filtro de silêncio, que cortava canto) e a letra precisa conter
+  pelo menos 15% dos **pares de palavras seguidas** ouvidos (`HEARD_MIN`).
+  Palavra solta enganava em inglês: outra "The Cure" dava 41% só com palavras
+  comuns. Medido em pares: letra certa de 26% a 86%; letra de outra música no
+  máximo 6%, inclusive outra "Romaria" (canção diferente com o mesmo nome).
+  Nesse caso só o título é aproveitado; o artista continua o do arquivo.
+- A transcrição fica guardada no pacote (`voz-transcrita.txt`) e é refeita só
+  se a voz mudar.
+- Sem como conferir a voz (sem Whisper ou sem placa), a letra de outra
+  gravação não entra.
+- `source.checked` no `lyrics.json` registra como a letra foi decidida
+  (`nome`, `voz` com a fração ouvida, `recusada pela voz`, `nada achado`).
+
+Resultado nas três músicas que estavam com a letra toda transcrita (voz com
+letra na tela): the cure 68% para 100%, Romaria 68% para 95% (letra da gravação
+de Renato Teixeira, conferida pela voz com 63%), Só me ligar 80% para 89%. A
+letra anterior ficou em `lixeira/letra-antes-20261214`.
+
+## Escolher outra versão da letra (14/12/2026)
+
+A API do Vagalume, pensada como segunda fonte, estava fora do ar (erro 503
+até na documentação) quando foi testada. No lugar, o app mostra as outras
+letras que o próprio LRCLIB tem para a música.
+
+- `python lyrics.py <pacote> --versions`: imprime numa linha `VERSOES [...]`
+  as entradas do LRCLIB para a música (estúdio, ao vivo, outro cantor), sem
+  repetir texto igual, com `heard` (quanto bate com a voz, em pares de
+  palavras) e `current` (a que está em uso).
+- `python lyrics.py <pacote> --lrclib-id N`: refaz a letra com essa entrada
+  (`/api/get/N`). Entra como está (`checked: escolha`) e não muda o nome da
+  música.
+- Medido em Romaria: 7 versões em 9 s (com a transcrição da voz). Trocar para
+  a gravação de Elis Regina deu 97% da voz com letra, contra 95% da de Renato
+  Teixeira. Ficou a de Renato Teixeira; a troca é escolha de quem usa.
+
+## Letra sílaba por sílaba (14/12/2026)
+
+`python lyrics.py <pacote> --syllables` mede o tempo de cada sílaba da letra
+que já está pronta (botão **Sílabas** na biblioteca). Leva uns 7 s na placa
+de vídeo.
+
+- O tempo de cada **palavra não muda** (já foi conferido); só o que acontece
+  dentro dela. Cada palavra de mais de uma sílaba ganha
+  `"sy": [[letras_na_tela, início, fim], ...]` no `lyrics.json`, e o arquivo
+  ganha o resumo `"syllables"`. O `meta.json` marca `lyrics.syllables`.
+- Divisão em sílabas: `shared/syllables.py` (o app usa o mesmo arquivo para
+  montar a legenda). Português pelas regras (encontros que
+  ficam juntos, ch/lh/nh/qu/gu, ditongo x hiato). Inglês aproximado por grupos
+  de vogais, "e" mudo, consoante + "le" e "-ing". Nenhum pacote novo.
+- Tempo: o alinhador mede cada letra na voz; a fronteira entre sílabas vira a
+  fração correspondente dentro da palavra salva. Se a medida não cai sobre a
+  palavra, reparte pelo número de letras. Depois cada fronteira encaixa no
+  começo de nota mais próximo da melodia (até 0,15 s), porque no canto cada
+  sílaba costuma cair numa nota.
+- Refazer a letra (automático, outra versão ou texto colado) de uma música
+  que já tinha sílabas mede as sílabas de novo no fim.
+- Medido: God Is, 44 palavras com mais de uma sílaba, 43 medidas na voz, 41
+  fronteiras encaixadas em nota. Em "darkness" o "dark" ficou com 0,4 s e o
+  "ness" segurado com 1,6 s (antes, metade e metade). Romaria: 133 palavras,
+  101 medidas na voz.
